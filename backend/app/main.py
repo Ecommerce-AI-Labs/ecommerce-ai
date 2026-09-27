@@ -1,1056 +1,1439 @@
-from fastapi import FastAPI
-from app.models import Product, StoreMetrics, Order, Customer
-from typing import List
+from fastapi import FastAPI, Depends, HTTPException
+from sqlalchemy.orm import Session
+from sqlalchemy import func
+
 from app.database import engine, Base, SessionLocal
-from app.models import ProductDB, OrderDB, CustomerDB, StoreSnapshotDB
-from datetime import datetime
-from ai_engine import generate_insights
-
-
-app = FastAPI(
-    title="E-commerce AI",
-    description="AI-powered e-commerce analytics platform",
-    version="0.1.0",
+from app.models import (
+    Product,
+    ProductDB,
+    Customer,
+    CustomerDB,
+    Order,
+    OrderDB,
+    StoreMetrics,
+    StoreSnapshotDB,
 )
 
+from ai_engine import generate_insights
+
+from datetime import datetime
+
+
+# ==========================================
+# DATABASE SETUP
+# ==========================================
 
 Base.metadata.create_all(bind=engine)
 
 
+# ==========================================
+# FASTAPI APP
+# ==========================================
+
+app = FastAPI(
+    title="E-commerce AI Analytics API",
+    description="AI-powered e-commerce analytics backend",
+    version="1.0.0",
+)
+
+
+# ==========================================
+# DATABASE SESSION
+# ==========================================
+
+def get_db():
+    db = SessionLocal()
+
+    try:
+        yield db
+
+    finally:
+        db.close()
+
+
+# ==========================================
+# ROOT
+# ==========================================
+
 @app.get("/")
 def root():
+
     return {
-        "message": "E-commerce AI API is running",
-        "status": "online",
-        "version": "0.1.0",
+        "message": "E-commerce AI backend is running"
     }
 
 
+# ==========================================
+# HEALTH
+# ==========================================
+
 @app.get("/health")
-def health_check():
+def health():
+
     return {
         "status": "healthy"
     }
 
 
-# =========================
+# ==========================================
 # PRODUCTS
-# =========================
+# ==========================================
 
 @app.post("/products")
-def create_product(product: Product):
-    db = SessionLocal()
+def create_product(
+    product: Product,
+    db: Session = Depends(get_db)
+):
 
-    try:
-        db_product = ProductDB(
-            name=product.name,
-            price=product.price,
-            cost=product.cost,
-            quantity=product.quantity
-        )
-
-        db.add(db_product)
-        db.commit()
-        db.refresh(db_product)
-
-        profit_per_item = product.price - product.cost
-        total_revenue = product.price * product.quantity
-        total_profit = profit_per_item * product.quantity
-
-        return {
-            "message": "Product saved successfully",
-            "product": product,
-            "database_id": db_product.id,
-            "analytics": {
-                "profit_per_item": profit_per_item,
-                "total_revenue": total_revenue,
-                "total_profit": total_profit
-            }
-        }
-
-    finally:
-        db.close()
-
-
-@app.get("/products")
-def get_products():
-    db = SessionLocal()
-
-    try:
-        products = db.query(ProductDB).all()
-
-        return {
-            "message": "Products retrieved successfully",
-            "total_products": len(products),
-            "products": [
-                {
-                    "id": product.id,
-                    "name": product.name,
-                    "price": product.price,
-                    "cost": product.cost,
-                    "quantity": product.quantity
-                }
-                for product in products
-            ]
-        }
-
-    finally:
-        db.close()
-
-
-@app.post("/products/analyze")
-def analyze_products(products: List[Product]):
-    total_revenue = sum(
-        product.price * product.quantity
-        for product in products
+    new_product = ProductDB(
+        name=product.name,
+        price=product.price,
+        cost=product.cost,
+        quantity=product.quantity,
     )
 
-    total_cost = sum(
-        product.cost * product.quantity
-        for product in products
-    )
-
-    total_profit = total_revenue - total_cost
+    db.add(new_product)
+    db.commit()
+    db.refresh(new_product)
 
     return {
-        "message": "Products analyzed successfully",
-        "total_products": len(products),
-        "total_revenue": total_revenue,
-        "total_cost": total_cost,
-        "total_profit": total_profit
+        "message": "Product created successfully",
+        "product": {
+            "id": new_product.id,
+            "name": new_product.name,
+            "price": new_product.price,
+            "cost": new_product.cost,
+            "quantity": new_product.quantity,
+        },
     }
 
 
-# =========================
-# PRODUCT ANALYTICS
-# =========================
+@app.get("/products")
+def get_products(
+    db: Session = Depends(get_db)
+):
 
-@app.get("/products/analytics")
-def get_product_analytics():
-    db = SessionLocal()
+    products = db.query(ProductDB).all()
 
-    try:
-        products = db.query(ProductDB).all()
+    return {
+        "products": [
+            {
+                "id": product.id,
+                "name": product.name,
+                "price": product.price,
+                "cost": product.cost,
+                "quantity": product.quantity,
+            }
+            for product in products
+        ]
+    }
 
-        product_analytics = []
 
-        for product in products:
-            orders = db.query(OrderDB).filter(
-                OrderDB.product_name == product.name
-            ).all()
+# ==========================================
+# PRODUCT ANALYSIS
+# ==========================================
 
-            total_orders = len(orders)
+@app.get("/products/analyze")
+def analyze_products(
+    db: Session = Depends(get_db)
+):
 
-            total_units_sold = sum(
-                order.quantity
-                for order in orders
-            )
+    products = db.query(ProductDB).all()
 
-            total_revenue = sum(
-                order.price * order.quantity
-                for order in orders
-            )
+    results = []
 
-            total_cost = sum(
-                order.cost * order.quantity
-                for order in orders
-            )
+    for product in products:
 
-            total_profit = total_revenue - total_cost
+        margin = 0
 
-            profit_margin = (
-                (total_profit / total_revenue) * 100
-                if total_revenue > 0
-                else 0
-            )
+        if product.price > 0:
 
-            product_analytics.append({
-                "product_id": product.id,
+            margin = (
+                (product.price - product.cost)
+                / product.price
+            ) * 100
+
+        results.append(
+            {
                 "product_name": product.name,
-                "total_orders": total_orders,
-                "total_units_sold": total_units_sold,
-                "total_revenue": total_revenue,
-                "total_cost": total_cost,
-                "total_profit": total_profit,
-                "profit_margin_percentage": profit_margin
-            })
-
-        return {
-            "message": "Product analytics calculated successfully",
-            "total_products": len(products),
-            "products": product_analytics
-        }
-
-    finally:
-        db.close()
-
-
-# =========================
-# STORE METRICS
-# =========================
-
-@app.post("/store/metrics", response_model=StoreMetrics)
-def calculate_store_metrics(products: List[Product]):
-    total_revenue = sum(
-        product.price * product.quantity
-        for product in products
-    )
-
-    total_cost = sum(
-        product.cost * product.quantity
-        for product in products
-    )
-
-    total_profit = total_revenue - total_cost
-
-    total_orders = sum(
-        product.quantity
-        for product in products
-    )
-
-    average_order_value = (
-        total_revenue / total_orders
-        if total_orders > 0
-        else 0
-    )
-
-    return StoreMetrics(
-        total_revenue=total_revenue,
-        total_cost=total_cost,
-        total_profit=total_profit,
-        total_orders=total_orders,
-        average_order_value=average_order_value
-    )
-
-
-# =========================
-# ORDERS
-# =========================
-
-@app.post("/orders")
-def create_order(order: Order):
-    db = SessionLocal()
-
-    try:
-        order_date = order.order_date or datetime.now()
-
-        db_order = OrderDB(
-            order_id=order.order_id,
-            customer_id=order.customer_id,
-            product_name=order.product_name,
-            quantity=order.quantity,
-            price=order.price,
-            cost=order.cost,
-            order_date=order_date
+                "price": product.price,
+                "cost": product.cost,
+                "current_stock": product.quantity,
+                "profit_per_unit": (
+                    product.price - product.cost
+                ),
+                "profit_margin_percentage": margin,
+            }
         )
 
-        db.add(db_order)
-        db.commit()
-        db.refresh(db_order)
+    return {
+        "products": results
+    }
 
-        total_revenue = order.price * order.quantity
-        total_cost = order.cost * order.quantity
-        total_profit = total_revenue - total_cost
 
-        return {
-            "message": "Order saved successfully",
-            "order": {
+# ==========================================
+# PRODUCT ANALYTICS
+# ==========================================
+
+@app.get("/products/analytics")
+def product_analytics(
+    db: Session = Depends(get_db)
+):
+
+    products = db.query(ProductDB).all()
+
+    results = []
+
+    for product in products:
+
+        order_data = (
+            db.query(
+                func.coalesce(
+                    func.sum(OrderDB.quantity),
+                    0
+                ),
+                func.coalesce(
+                    func.sum(
+                        OrderDB.quantity
+                        * OrderDB.price
+                    ),
+                    0
+                ),
+                func.coalesce(
+                    func.sum(
+                        OrderDB.quantity
+                        * OrderDB.cost
+                    ),
+                    0
+                ),
+            )
+            .filter(
+                OrderDB.product_name == product.name
+            )
+            .first()
+        )
+
+        units_sold = order_data[0] or 0
+        product_revenue = order_data[1] or 0
+        product_cost = order_data[2] or 0
+
+        product_profit = (
+            product_revenue - product_cost
+        )
+
+        product_margin = 0
+
+        if product_revenue > 0:
+
+            product_margin = (
+                product_profit
+                / product_revenue
+            ) * 100
+
+        inventory_value = (
+            product.cost
+            * product.quantity
+        )
+
+        potential_revenue = (
+            product.price
+            * product.quantity
+        )
+
+        potential_profit = (
+            product.price
+            - product.cost
+        ) * product.quantity
+
+        results.append(
+            {
+                "product_name": product.name,
+                "units_sold": units_sold,
+                "current_stock": product.quantity,
+                "total_revenue": product_revenue,
+                "total_cost": product_cost,
+                "total_profit": product_profit,
+                "profit_margin_percentage": product_margin,
+                "inventory_value": inventory_value,
+                "potential_revenue": potential_revenue,
+                "potential_profit": potential_profit,
+            }
+        )
+
+    return {
+        "products": results
+    }
+
+
+# ==========================================
+# STORE METRICS
+# ==========================================
+
+@app.get("/store/metrics")
+def store_metrics(
+    db: Session = Depends(get_db)
+):
+
+    total_revenue = (
+        db.query(
+            func.coalesce(
+                func.sum(
+                    OrderDB.quantity
+                    * OrderDB.price
+                ),
+                0
+            )
+        )
+        .scalar()
+    )
+
+    total_cost = (
+        db.query(
+            func.coalesce(
+                func.sum(
+                    OrderDB.quantity
+                    * OrderDB.cost
+                ),
+                0
+            )
+        )
+        .scalar()
+    )
+
+    total_orders = (
+        db.query(OrderDB)
+        .count()
+    )
+
+    total_customers = (
+        db.query(CustomerDB)
+        .count()
+    )
+
+    total_profit = (
+        total_revenue - total_cost
+    )
+
+    average_order_value = 0
+
+    if total_orders > 0:
+
+        total_order_revenue = (
+            db.query(
+                func.sum(
+                    OrderDB.quantity
+                    * OrderDB.price
+                )
+            )
+            .scalar()
+        ) or 0
+
+        average_order_value = (
+            total_order_revenue
+            / total_orders
+        )
+
+    profit_margin_percentage = 0
+
+    if total_revenue > 0:
+
+        profit_margin_percentage = (
+            total_profit
+            / total_revenue
+        ) * 100
+
+    return {
+        "store_summary": {
+            "total_revenue": total_revenue,
+            "total_cost": total_cost,
+            "total_profit": total_profit,
+            "total_orders": total_orders,
+            "total_customers": total_customers,
+            "average_order_value": average_order_value,
+            "profit_margin_percentage": profit_margin_percentage,
+        }
+    }
+
+
+# ==========================================
+# ORDERS
+# ==========================================
+
+@app.post("/orders")
+def create_order(
+    order: Order,
+    db: Session = Depends(get_db)
+):
+
+    existing_order = (
+        db.query(OrderDB)
+        .filter(
+            OrderDB.order_id == order.order_id
+        )
+        .first()
+    )
+
+    if existing_order:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Order ID already exists"
+        )
+
+    customer = (
+        db.query(CustomerDB)
+        .filter(
+            CustomerDB.customer_id
+            == order.customer_id
+        )
+        .first()
+    )
+
+    if not customer:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Customer not found"
+        )
+
+    new_order = OrderDB(
+        order_id=order.order_id,
+        customer_id=order.customer_id,
+        product_name=order.product_name,
+        quantity=order.quantity,
+        price=order.price,
+        cost=order.cost,
+        order_date=(
+            order.order_date
+            if order.order_date
+            else datetime.now()
+        ),
+    )
+
+    db.add(new_order)
+    db.commit()
+    db.refresh(new_order)
+
+    return {
+        "message": "Order created successfully",
+        "order": {
+            "id": new_order.id,
+            "order_id": new_order.order_id,
+            "customer_id": new_order.customer_id,
+            "product_name": new_order.product_name,
+            "quantity": new_order.quantity,
+            "price": new_order.price,
+            "cost": new_order.cost,
+            "order_date": new_order.order_date,
+        },
+    }
+
+
+@app.get("/orders")
+def get_orders(
+    db: Session = Depends(get_db)
+):
+
+    orders = db.query(OrderDB).all()
+
+    return {
+        "orders": [
+            {
+                "id": order.id,
                 "order_id": order.order_id,
                 "customer_id": order.customer_id,
                 "product_name": order.product_name,
                 "quantity": order.quantity,
                 "price": order.price,
                 "cost": order.cost,
-                "order_date": order_date
-            },
-            "database_id": db_order.id,
-            "analytics": {
-                "total_revenue": total_revenue,
-                "total_cost": total_cost,
-                "total_profit": total_profit
+                "order_date": order.order_date,
             }
-        }
-
-    finally:
-        db.close()
-
-
-@app.get("/orders")
-def get_orders():
-    db = SessionLocal()
-
-    try:
-        orders = db.query(OrderDB).all()
-
-        return {
-            "message": "Orders retrieved successfully",
-            "total_orders": len(orders),
-            "orders": [
-                {
-                    "id": order.id,
-                    "order_id": order.order_id,
-                    "customer_id": order.customer_id,
-                    "customer": {
-                        "customer_id": order.customer.customer_id,
-                        "name": order.customer.name,
-                        "email": order.customer.email
-                    },
-                    "product_name": order.product_name,
-                    "quantity": order.quantity,
-                    "price": order.price,
-                    "cost": order.cost,
-                    "order_date": order.order_date
-                }
-                for order in orders
-            ]
-        }
-
-    finally:
-        db.close()
-
-
-@app.post("/orders/analyze")
-def analyze_orders(orders: List[Order]):
-    total_revenue = sum(
-        order.price * order.quantity
-        for order in orders
-    )
-
-    total_cost = sum(
-        order.cost * order.quantity
-        for order in orders
-    )
-
-    total_profit = total_revenue - total_cost
-
-    total_orders = len(orders)
-
-    average_order_value = (
-        total_revenue / total_orders
-        if total_orders > 0
-        else 0
-    )
-
-    return {
-        "message": "Orders analyzed successfully",
-        "total_orders": total_orders,
-        "total_revenue": total_revenue,
-        "total_cost": total_cost,
-        "total_profit": total_profit,
-        "average_order_value": average_order_value
+            for order in orders
+        ]
     }
 
 
-# =========================
-# ANALYTICS
-# =========================
+# ==========================================
+# ORDER ANALYSIS
+# ==========================================
+
+@app.get("/orders/analyze")
+def analyze_orders(
+    db: Session = Depends(get_db)
+):
+
+    orders = db.query(OrderDB).all()
+
+    total_revenue = 0
+    total_cost = 0
+    total_profit = 0
+
+    results = []
+
+    for order in orders:
+
+        revenue = (
+            order.quantity
+            * order.price
+        )
+
+        cost = (
+            order.quantity
+            * order.cost
+        )
+
+        profit = (
+            revenue - cost
+        )
+
+        total_revenue += revenue
+        total_cost += cost
+        total_profit += profit
+
+        results.append(
+            {
+                "order_id": order.order_id,
+                "customer_id": order.customer_id,
+                "product_name": order.product_name,
+                "quantity": order.quantity,
+                "revenue": revenue,
+                "cost": cost,
+                "profit": profit,
+                "order_date": order.order_date,
+            }
+        )
+
+    return {
+        "summary": {
+            "total_revenue": total_revenue,
+            "total_cost": total_cost,
+            "total_profit": total_profit,
+            "total_orders": len(orders),
+        },
+        "orders": results,
+    }
+
+
+# ==========================================
+# GENERAL ANALYTICS
+# ==========================================
 
 @app.get("/analytics")
-def get_analytics():
-    db = SessionLocal()
+def analytics(
+    db: Session = Depends(get_db)
+):
 
-    try:
-        products = db.query(ProductDB).all()
-        orders = db.query(OrderDB).all()
+    metrics = store_metrics(db)
 
-        total_revenue = sum(
-            order.price * order.quantity
-            for order in orders
-        )
-
-        total_cost = sum(
-            order.cost * order.quantity
-            for order in orders
-        )
-
-        total_profit = total_revenue - total_cost
-
-        total_orders = len(orders)
-
-        total_units_sold = sum(
-            order.quantity
-            for order in orders
-        )
-
-        average_order_value = (
-            total_revenue / total_orders
-            if total_orders > 0
-            else 0
-        )
-
-        profit_margin = (
-            (total_profit / total_revenue) * 100
-            if total_revenue > 0
-            else 0
-        )
-
-        return {
-            "message": "Analytics calculated successfully",
-            "metrics": {
-                "total_products": len(products),
-                "total_orders": total_orders,
-                "total_units_sold": total_units_sold,
-                "total_revenue": total_revenue,
-                "total_cost": total_cost,
-                "total_profit": total_profit,
-                "average_order_value": average_order_value,
-                "profit_margin_percentage": profit_margin
-            }
-        }
-
-    finally:
-        db.close()
+    return metrics
 
 
-# =========================
+# ==========================================
 # CUSTOMERS
-# =========================
+# ==========================================
 
 @app.post("/customers")
-def create_customer(customer: Customer):
-    db = SessionLocal()
+def create_customer(
+    customer: Customer,
+    db: Session = Depends(get_db)
+):
 
-    try:
-        db_customer = CustomerDB(
-            customer_id=customer.customer_id,
-            name=customer.name,
-            email=customer.email
+    existing_customer = (
+        db.query(CustomerDB)
+        .filter(
+            CustomerDB.customer_id
+            == customer.customer_id
+        )
+        .first()
+    )
+
+    if existing_customer:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Customer ID already exists"
         )
 
-        db.add(db_customer)
-        db.commit()
-        db.refresh(db_customer)
+    new_customer = CustomerDB(
+        customer_id=customer.customer_id,
+        name=customer.name,
+        email=customer.email,
+    )
 
-        return {
-            "message": "Customer saved successfully",
-            "customer": {
-                "customer_id": db_customer.customer_id,
-                "name": db_customer.name,
-                "email": db_customer.email
-            },
-            "database_id": db_customer.id
-        }
+    db.add(new_customer)
+    db.commit()
+    db.refresh(new_customer)
 
-    finally:
-        db.close()
+    return {
+        "message": "Customer created successfully",
+        "customer": {
+            "id": new_customer.id,
+            "customer_id": new_customer.customer_id,
+            "name": new_customer.name,
+            "email": new_customer.email,
+        },
+    }
 
 
 @app.get("/customers")
-def get_customers():
-    db = SessionLocal()
+def get_customers(
+    db: Session = Depends(get_db)
+):
 
-    try:
-        customers = db.query(CustomerDB).all()
+    customers = db.query(CustomerDB).all()
 
-        return {
-            "message": "Customers retrieved successfully",
-            "total_customers": len(customers),
-            "customers": [
-                {
-                    "id": customer.id,
-                    "customer_id": customer.customer_id,
-                    "name": customer.name,
-                    "email": customer.email
-                }
-                for customer in customers
-            ]
-        }
-
-    finally:
-        db.close()
+    return {
+        "customers": [
+            {
+                "id": customer.id,
+                "customer_id": customer.customer_id,
+                "name": customer.name,
+                "email": customer.email,
+            }
+            for customer in customers
+        ]
+    }
 
 
-# =========================
+# ==========================================
 # CUSTOMER ANALYTICS
-# =========================
+# ==========================================
 
 @app.get("/customers/analytics")
-def get_customer_analytics():
-    db = SessionLocal()
+def customer_analytics(
+    db: Session = Depends(get_db)
+):
 
-    try:
-        customers = db.query(CustomerDB).all()
+    customers = db.query(CustomerDB).all()
 
-        customer_analytics = []
+    results = []
 
-        for customer in customers:
-            orders = db.query(OrderDB).filter(
-                OrderDB.customer_id == customer.customer_id
-            ).all()
+    for customer in customers:
 
-            total_orders = len(orders)
-
-            total_spend = sum(
-                order.price * order.quantity
-                for order in orders
+        customer_orders = (
+            db.query(OrderDB)
+            .filter(
+                OrderDB.customer_id
+                == customer.customer_id
             )
+            .all()
+        )
 
-            total_cost = sum(
-                order.cost * order.quantity
-                for order in orders
-            )
+        total_orders = len(
+            customer_orders
+        )
 
-            total_profit = total_spend - total_cost
+        total_spend = sum(
+            order.quantity
+            * order.price
+            for order in customer_orders
+        )
+
+        total_cost = sum(
+            order.quantity
+            * order.cost
+            for order in customer_orders
+        )
+
+        total_profit = (
+            total_spend
+            - total_cost
+        )
+
+        average_order_value = 0
+
+        if total_orders > 0:
 
             average_order_value = (
-                total_spend / total_orders
-                if total_orders > 0
-                else 0
+                total_spend
+                / total_orders
             )
 
-            customer_analytics.append({
+        results.append(
+            {
                 "customer_id": customer.customer_id,
                 "name": customer.name,
                 "email": customer.email,
                 "total_orders": total_orders,
                 "total_spend": total_spend,
                 "total_profit": total_profit,
-                "average_order_value": average_order_value
-            })
+                "average_order_value": average_order_value,
+            }
+        )
 
-        return {
-            "message": "Customer analytics calculated successfully",
-            "total_customers": len(customers),
-            "customers": customer_analytics
-        }
-
-    finally:
-        db.close()
+    return {
+        "customers": results
+    }
 
 
-# =========================
-# CUSTOMER LIFETIME VALUE
-# =========================
+# ==========================================
+# CUSTOMER LTV
+# ==========================================
 
 @app.get("/customers/ltv")
-def get_customer_ltv():
-    db = SessionLocal()
+def customer_ltv(
+    db: Session = Depends(get_db)
+):
 
-    try:
-        customers = db.query(CustomerDB).all()
+    customers = customer_analytics(
+        db
+    )["customers"]
 
-        customer_ltv = []
+    results = []
 
-        for customer in customers:
-            orders = db.query(OrderDB).filter(
-                OrderDB.customer_id == customer.customer_id
-            ).all()
+    for customer in customers:
 
-            total_orders = len(orders)
+        results.append(
+            {
+                "customer_id":
+                    customer["customer_id"],
 
-            total_spend = sum(
-                order.price * order.quantity
-                for order in orders
-            )
+                "name":
+                    customer["name"],
 
-            total_profit = sum(
-                (order.price - order.cost) * order.quantity
-                for order in orders
-            )
+                "estimated_lifetime_value":
+                    customer["total_profit"],
+            }
+        )
 
-            average_order_value = (
-                total_spend / total_orders
-                if total_orders > 0
-                else 0
-            )
-
-            lifetime_value = total_spend
-
-            customer_ltv.append({
-                "customer_id": customer.customer_id,
-                "name": customer.name,
-                "email": customer.email,
-                "total_orders": total_orders,
-                "total_spend": total_spend,
-                "total_profit": total_profit,
-                "average_order_value": average_order_value,
-                "lifetime_value": lifetime_value
-            })
-
-        return {
-            "message": "Customer lifetime value calculated successfully",
-            "total_customers": len(customers),
-            "customers": customer_ltv
-        }
-
-    finally:
-        db.close()
+    return {
+        "customers": results
+    }
 
 
-# =========================
+# ==========================================
 # CUSTOMER RETENTION
-# =========================
+# ==========================================
 
 @app.get("/customers/retention")
-def get_customer_retention():
-    db = SessionLocal()
+def customer_retention(
+    db: Session = Depends(get_db)
+):
 
-    try:
-        customers = db.query(CustomerDB).all()
+    customers = customer_analytics(
+        db
+    )["customers"]
 
-        total_customers = len(customers)
-        customers_with_orders = 0
-        returning_customers = 0
-        new_customers = 0
+    returning_customers = sum(
+        1
+        for customer in customers
+        if customer["total_orders"] > 1
+    )
 
-        for customer in customers:
-            orders = db.query(OrderDB).filter(
-                OrderDB.customer_id == customer.customer_id
-            ).all()
+    one_time_customers = sum(
+        1
+        for customer in customers
+        if customer["total_orders"] == 1
+    )
 
-            total_orders = len(orders)
+    total_customers = len(
+        customers
+    )
 
-            if total_orders > 0:
-                customers_with_orders += 1
+    retention_rate = 0
 
-                if total_orders > 1:
-                    returning_customers += 1
-                else:
-                    new_customers += 1
+    if total_customers > 0:
 
         retention_rate = (
-            (returning_customers / customers_with_orders) * 100
-            if customers_with_orders > 0
-            else 0
-        )
+            returning_customers
+            / total_customers
+        ) * 100
 
-        return {
-            "message": "Customer retention calculated successfully",
-            "metrics": {
-                "total_customers": total_customers,
-                "customers_with_orders": customers_with_orders,
-                "new_customers": new_customers,
-                "returning_customers": returning_customers,
-                "retention_rate_percentage": retention_rate
-            }
-        }
+    return {
+        "total_customers":
+            total_customers,
 
-    finally:
-        db.close()
+        "returning_customers":
+            returning_customers,
+
+        "one_time_customers":
+            one_time_customers,
+
+        "retention_rate_percentage":
+            retention_rate,
+    }
 
 
-# =========================
-# CUSTOMER COHORT ANALYTICS
-# =========================
+# ==========================================
+# CUSTOMER COHORTS
+# ==========================================
 
 @app.get("/customers/cohorts")
-def get_customer_cohorts():
-    db = SessionLocal()
+def customer_cohorts(
+    db: Session = Depends(get_db)
+):
 
-    try:
-        customers = db.query(CustomerDB).all()
+    customers = db.query(
+        CustomerDB
+    ).all()
 
-        cohorts = {}
+    cohorts = {}
 
-        for customer in customers:
-            orders = db.query(OrderDB).filter(
-                OrderDB.customer_id == customer.customer_id
-            ).order_by(
-                OrderDB.order_date
-            ).all()
+    for customer in customers:
 
-            if not orders:
-                continue
+        first_order = (
+            db.query(OrderDB)
+            .filter(
+                OrderDB.customer_id
+                == customer.customer_id
+            )
+            .order_by(
+                OrderDB.order_date.asc()
+            )
+            .first()
+        )
 
-            first_order_date = orders[0].order_date
-            cohort_month = first_order_date.strftime("%Y-%m")
+        if not first_order:
+            continue
 
-            if cohort_month not in cohorts:
-                cohorts[cohort_month] = {
-                    "cohort_month": cohort_month,
-                    "customers": set(),
-                    "total_revenue": 0,
-                    "returning_customers": set()
-                }
+        cohort_month = (
+            first_order.order_date
+            .strftime("%Y-%m")
+        )
 
-            cohorts[cohort_month]["customers"].add(
-                customer.customer_id
+        if cohort_month not in cohorts:
+
+            cohorts[cohort_month] = {
+                "customers": 0,
+                "revenue": 0,
+                "profit": 0,
+            }
+
+        cohorts[cohort_month][
+            "customers"
+        ] += 1
+
+        customer_orders = (
+            db.query(OrderDB)
+            .filter(
+                OrderDB.customer_id
+                == customer.customer_id
+            )
+            .all()
+        )
+
+        for order in customer_orders:
+
+            revenue = (
+                order.quantity
+                * order.price
             )
 
-            for order in orders:
-                cohorts[cohort_month]["total_revenue"] += (
-                    order.price * order.quantity
-                )
-
-            if len(orders) > 1:
-                cohorts[cohort_month]["returning_customers"].add(
-                    customer.customer_id
-                )
-
-        cohort_results = []
-
-        for cohort_month, cohort_data in sorted(cohorts.items()):
-            total_customers = len(cohort_data["customers"])
-
-            returning_customers = len(
-                cohort_data["returning_customers"]
+            cost = (
+                order.quantity
+                * order.cost
             )
 
-            retention_rate = (
-                (returning_customers / total_customers) * 100
-                if total_customers > 0
-                else 0
+            cohorts[cohort_month][
+                "revenue"
+            ] += revenue
+
+            cohorts[cohort_month][
+                "profit"
+            ] += (
+                revenue - cost
             )
 
-            cohort_results.append({
-                "cohort_month": cohort_month,
-                "total_customers": total_customers,
-                "returning_customers": returning_customers,
-                "retention_rate_percentage": retention_rate,
-                "total_revenue": cohort_data["total_revenue"]
-            })
-
-        return {
-            "message": "Customer cohort analytics calculated successfully",
-            "total_cohorts": len(cohort_results),
-            "cohorts": cohort_results
-        }
-
-    finally:
-        db.close()
+    return {
+        "cohorts": cohorts
+    }
 
 
-# =========================
+# ==========================================
 # AI INSIGHTS DATA
-# =========================
+# ==========================================
 
 @app.get("/ai/insights-data")
-def get_ai_insights_data():
-    db = SessionLocal()
+def ai_insights_data(
+    db: Session = Depends(get_db)
+):
 
-    try:
-        products = db.query(ProductDB).all()
-        orders = db.query(OrderDB).all()
-        customers = db.query(CustomerDB).all()
+    store_data = store_metrics(
+        db
+    )
 
-        total_revenue = sum(
-            order.price * order.quantity
-            for order in orders
-        )
+    product_data = product_analytics(
+        db
+    )
 
-        total_cost = sum(
-            order.cost * order.quantity
-            for order in orders
-        )
+    customer_data = customer_analytics(
+        db
+    )
 
-        total_profit = total_revenue - total_cost
-
-        total_orders = len(orders)
-
-        total_customers = len(customers)
-
-        total_units_sold = sum(
-            order.quantity
-            for order in orders
-        )
-
-        average_order_value = (
-            total_revenue / total_orders
-            if total_orders > 0
-            else 0
-        )
-
-        profit_margin = (
-            (total_profit / total_revenue) * 100
-            if total_revenue > 0
-            else 0
-        )
-
-        return {
-            "store_summary": {
-                "total_products": len(products),
-                "total_customers": total_customers,
-                "total_orders": total_orders,
-                "total_units_sold": total_units_sold,
-                "total_revenue": total_revenue,
-                "total_cost": total_cost,
-                "total_profit": total_profit,
-                "average_order_value": average_order_value,
-                "profit_margin_percentage": profit_margin
-            }
-        }
-
-    finally:
-        db.close()
+    return {
+        "store_data": store_data,
+        "product_data": product_data,
+        "customer_data": customer_data,
+    }
 
 
-# =========================
-# LOCAL AI INSIGHTS ENGINE
-# =========================
+# ==========================================
+# AI INSIGHTS
+# ==========================================
 
 @app.get("/ai/insights")
-def get_ai_insights():
-    db = SessionLocal()
+def ai_insights(
+    db: Session = Depends(get_db)
+):
 
-    try:
-        products = db.query(ProductDB).all()
-        orders = db.query(OrderDB).all()
-        customers = db.query(CustomerDB).all()
+    # ==========================================
+    # CURRENT STORE DATA
+    # ==========================================
 
-        # =========================
-        # STORE METRICS
-        # =========================
+    store_data = store_metrics(
+        db
+    )
 
-        total_revenue = sum(
-            order.price * order.quantity
-            for order in orders
+    # ==========================================
+    # PRODUCT DATA
+    # ==========================================
+
+    product_data = product_analytics(
+        db
+    )
+
+    # ==========================================
+    # CUSTOMER DATA
+    # ==========================================
+
+    customer_data = customer_analytics(
+        db
+    )
+
+    # ==========================================
+    # SNAPSHOT COMPARISON
+    # ==========================================
+
+    snapshots = (
+        db.query(StoreSnapshotDB)
+        .order_by(
+            StoreSnapshotDB.snapshot_date.desc()
+        )
+        .all()
+    )
+
+    comparison_data = None
+
+    if len(snapshots) >= 2:
+
+        current_snapshot = snapshots[0]
+        previous_snapshot = snapshots[1]
+
+        revenue_change = (
+            current_snapshot.total_revenue
+            - previous_snapshot.total_revenue
         )
 
-        total_cost = sum(
-            order.cost * order.quantity
-            for order in orders
+        cost_change = (
+            current_snapshot.total_cost
+            - previous_snapshot.total_cost
         )
 
-        total_profit = total_revenue - total_cost
-
-        total_orders = len(orders)
-        total_customers = len(customers)
-
-        total_units_sold = sum(
-            order.quantity
-            for order in orders
+        profit_change = (
+            current_snapshot.total_profit
+            - previous_snapshot.total_profit
         )
 
-        average_order_value = (
-            total_revenue / total_orders
-            if total_orders > 0
-            else 0
+        orders_change = (
+            current_snapshot.total_orders
+            - previous_snapshot.total_orders
         )
 
-        profit_margin = (
-            (total_profit / total_revenue) * 100
-            if total_revenue > 0
-            else 0
+        aov_change = (
+            current_snapshot.average_order_value
+            - previous_snapshot.average_order_value
         )
 
-        # =========================
-        # PRODUCT ANALYTICS
-        # =========================
+        revenue_percentage_change = (
+            (
+                revenue_change
+                / previous_snapshot.total_revenue
+            ) * 100
+            if previous_snapshot.total_revenue != 0
+            else None
+        )
 
-        product_analytics = []
+        cost_percentage_change = (
+            (
+                cost_change
+                / previous_snapshot.total_cost
+            ) * 100
+            if previous_snapshot.total_cost != 0
+            else None
+        )
 
-        for product in products:
+        profit_percentage_change = (
+            (
+                profit_change
+                / previous_snapshot.total_profit
+            ) * 100
+            if previous_snapshot.total_profit != 0
+            else None
+        )
 
-            product_orders = db.query(OrderDB).filter(
-                OrderDB.product_name == product.name
-            ).all()
+        orders_percentage_change = (
+            (
+                orders_change
+                / previous_snapshot.total_orders
+            ) * 100
+            if previous_snapshot.total_orders != 0
+            else None
+        )
 
-            total_product_orders = len(product_orders)
+        aov_percentage_change = (
+            (
+                aov_change
+                / previous_snapshot.average_order_value
+            ) * 100
+            if previous_snapshot.average_order_value != 0
+            else None
+        )
 
-            total_units_sold_product = sum(
-                order.quantity
-                for order in product_orders
-            )
+        comparison_data = {
 
-            product_revenue = sum(
-                order.price * order.quantity
-                for order in product_orders
-            )
+            "current_snapshot": {
+                "id":
+                    current_snapshot.id,
 
-            product_cost = sum(
-                order.cost * order.quantity
-                for order in product_orders
-            )
+                "snapshot_date":
+                    current_snapshot.snapshot_date,
 
-            product_profit = product_revenue - product_cost
+                "revenue":
+                    current_snapshot.total_revenue,
 
-            product_margin = (
-                (product_profit / product_revenue) * 100
-                if product_revenue > 0
-                else 0
-            )
+                "cost":
+                    current_snapshot.total_cost,
 
-            product_analytics.append({
-                "product_id": product.id,
-                "product_name": product.name,
-                "total_orders": total_product_orders,
-                "total_units_sold": total_units_sold_product,
-                "total_revenue": product_revenue,
-                "total_cost": product_cost,
-                "total_profit": product_profit,
-                "profit_margin_percentage": product_margin
-            })
+                "profit":
+                    current_snapshot.total_profit,
 
-        # =========================
-        # CUSTOMER ANALYTICS
-        # =========================
+                "orders":
+                    current_snapshot.total_orders,
 
-        customer_analytics = []
+                "average_order_value":
+                    current_snapshot.average_order_value,
+            },
 
-        for customer in customers:
+            "previous_snapshot": {
+                "id":
+                    previous_snapshot.id,
 
-            customer_orders = db.query(OrderDB).filter(
-                OrderDB.customer_id == customer.customer_id
-            ).all()
+                "snapshot_date":
+                    previous_snapshot.snapshot_date,
 
-            customer_total_orders = len(customer_orders)
+                "revenue":
+                    previous_snapshot.total_revenue,
 
-            customer_total_spend = sum(
-                order.price * order.quantity
-                for order in customer_orders
-            )
+                "cost":
+                    previous_snapshot.total_cost,
 
-            customer_total_cost = sum(
-                order.cost * order.quantity
-                for order in customer_orders
-            )
+                "profit":
+                    previous_snapshot.total_profit,
 
-            customer_total_profit = (
-                customer_total_spend - customer_total_cost
-            )
+                "orders":
+                    previous_snapshot.total_orders,
 
-            customer_average_order_value = (
-                customer_total_spend / customer_total_orders
-                if customer_total_orders > 0
-                else 0
-            )
+                "average_order_value":
+                    previous_snapshot.average_order_value,
+            },
 
-            customer_analytics.append({
-                "customer_id": customer.customer_id,
-                "name": customer.name,
-                "email": customer.email,
-                "total_orders": customer_total_orders,
-                "total_spend": customer_total_spend,
-                "total_profit": customer_total_profit,
-                "average_order_value": customer_average_order_value
-            })
+            "changes": {
 
-        # =========================
-        # AI DATA
-        # =========================
+                "revenue_change":
+                    revenue_change,
 
-        store_data = {
-            "store_summary": {
-                "total_products": len(products),
-                "total_customers": total_customers,
-                "total_orders": total_orders,
-                "total_units_sold": total_units_sold,
-                "total_revenue": total_revenue,
-                "total_cost": total_cost,
-                "total_profit": total_profit,
-                "average_order_value": average_order_value,
-                "profit_margin_percentage": profit_margin
+                "cost_change":
+                    cost_change,
+
+                "profit_change":
+                    profit_change,
+
+                "orders_change":
+                    orders_change,
+
+                "average_order_value_change":
+                    aov_change,
+            },
+
+            "percentage_changes": {
+
+                "revenue_percentage_change":
+                    revenue_percentage_change,
+
+                "cost_percentage_change":
+                    cost_percentage_change,
+
+                "profit_percentage_change":
+                    profit_percentage_change,
+
+                "orders_percentage_change":
+                    orders_percentage_change,
+
+                "average_order_value_percentage_change":
+                    aov_percentage_change,
+            },
+        }
+
+    # ==========================================
+    # MULTI-PERIOD SNAPSHOTS
+    # ==========================================
+
+    historical_snapshots = []
+
+    for snapshot in snapshots:
+
+        historical_snapshots.append(
+            {
+                "id":
+                    snapshot.id,
+
+                "snapshot_date":
+                    snapshot.snapshot_date,
+
+                "total_revenue":
+                    snapshot.total_revenue,
+
+                "total_cost":
+                    snapshot.total_cost,
+
+                "total_profit":
+                    snapshot.total_profit,
+
+                "total_orders":
+                    snapshot.total_orders,
+
+                "total_customers":
+                    snapshot.total_customers,
+
+                "average_order_value":
+                    snapshot.average_order_value,
+
+                "profit_margin_percentage":
+                    snapshot.profit_margin_percentage,
             }
-        }
-
-        product_data = {
-            "products": product_analytics
-        }
-
-        customer_data = {
-            "customers": customer_analytics
-        }
-
-        return generate_insights(
-            store_data,
-            product_data,
-            customer_data
         )
 
-    finally:
-        db.close
-        # =========================
-# STORE SNAPSHOTS
-# =========================
+    # ==========================================
+    # GENERATE AI INSIGHTS
+    # ==========================================
+
+    insights = generate_insights(
+        store_data=store_data,
+        product_data=product_data,
+        customer_data=customer_data,
+        comparison_data=comparison_data,
+        historical_snapshots=historical_snapshots,
+    )
+
+    return insights
+
+
+# ==========================================
+# CREATE ANALYTICS SNAPSHOT
+# ==========================================
 
 @app.post("/analytics/snapshot")
-def create_store_snapshot():
-    db = SessionLocal()
+def create_snapshot(
+    db: Session = Depends(get_db)
+):
 
-    try:
-        products = db.query(ProductDB).all()
-        orders = db.query(OrderDB).all()
-        customers = db.query(CustomerDB).all()
+    metrics = store_metrics(
+        db
+    )["store_summary"]
 
-        total_revenue = sum(
-            order.price * order.quantity
-            for order in orders
-        )
+    snapshot = StoreSnapshotDB(
 
-        total_cost = sum(
-            order.cost * order.quantity
-            for order in orders
-        )
+        total_revenue=
+            metrics["total_revenue"],
 
-        total_profit = total_revenue - total_cost
+        total_cost=
+            metrics["total_cost"],
 
-        total_orders = len(orders)
-        total_customers = len(customers)
+        total_profit=
+            metrics["total_profit"],
 
-        average_order_value = (
-            total_revenue / total_orders
-            if total_orders > 0
-            else 0
-        )
+        total_orders=
+            metrics["total_orders"],
 
-        profit_margin = (
-            (total_profit / total_revenue) * 100
-            if total_revenue > 0
-            else 0
-        )
+        total_customers=
+            metrics["total_customers"],
 
-        snapshot = StoreSnapshotDB(
-            total_revenue=total_revenue,
-            total_cost=total_cost,
-            total_profit=total_profit,
-            total_orders=total_orders,
-            total_customers=total_customers,
-            average_order_value=average_order_value,
-            profit_margin_percentage=profit_margin
-        )
+        average_order_value=
+            metrics["average_order_value"],
 
-        db.add(snapshot)
-        db.commit()
-        db.refresh(snapshot)
+        profit_margin_percentage=
+            metrics["profit_margin_percentage"],
+    )
 
-        return {
-            "message": "Store snapshot created successfully",
-            "snapshot": {
-                "id": snapshot.id,
-                "snapshot_date": snapshot.snapshot_date,
-                "total_revenue": snapshot.total_revenue,
-                "total_cost": snapshot.total_cost,
-                "total_profit": snapshot.total_profit,
-                "total_orders": snapshot.total_orders,
-                "total_customers": snapshot.total_customers,
-                "average_order_value": snapshot.average_order_value,
-                "profit_margin_percentage": snapshot.profit_margin_percentage
-            }
-        }
+    db.add(snapshot)
+    db.commit()
+    db.refresh(snapshot)
 
-    finally:
-        db.close()
-        # =========================
-# GET STORE SNAPSHOTS
-# =========================
+    return {
+        "message":
+            "Analytics snapshot created successfully",
+
+        "snapshot": {
+            "id":
+                snapshot.id,
+
+            "snapshot_date":
+                snapshot.snapshot_date,
+
+            "total_revenue":
+                snapshot.total_revenue,
+
+            "total_cost":
+                snapshot.total_cost,
+
+            "total_profit":
+                snapshot.total_profit,
+
+            "total_orders":
+                snapshot.total_orders,
+
+            "total_customers":
+                snapshot.total_customers,
+
+            "average_order_value":
+                snapshot.average_order_value,
+
+            "profit_margin_percentage":
+                snapshot.profit_margin_percentage,
+        },
+    }
+
+
+# ==========================================
+# GET SNAPSHOTS
+# ==========================================
 
 @app.get("/analytics/snapshots")
-def get_store_snapshots():
-    db = SessionLocal()
+def get_snapshots(
+    db: Session = Depends(get_db)
+):
 
-    try:
-        snapshots = db.query(StoreSnapshotDB).order_by(
-            StoreSnapshotDB.snapshot_date
-        ).all()
+    snapshots = (
+        db.query(StoreSnapshotDB)
+        .order_by(
+            StoreSnapshotDB.snapshot_date.desc()
+        )
+        .all()
+    )
 
-        return {
-            "message": "Store snapshots retrieved successfully",
-            "total_snapshots": len(snapshots),
-            "snapshots": [
-                {
-                    "id": snapshot.id,
-                    "snapshot_date": snapshot.snapshot_date,
-                    "total_revenue": snapshot.total_revenue,
-                    "total_cost": snapshot.total_cost,
-                    "total_profit": snapshot.total_profit,
-                    "total_orders": snapshot.total_orders,
-                    "total_customers": snapshot.total_customers,
-                    "average_order_value": snapshot.average_order_value,
-                    "profit_margin_percentage": snapshot.profit_margin_percentage
-                }
-                for snapshot in snapshots
-            ]
-        }
+    return {
+        "snapshots": [
+            {
+                "id":
+                    snapshot.id,
 
-    finally:
-        db.close()
+                "snapshot_date":
+                    snapshot.snapshot_date,
+
+                "total_revenue":
+                    snapshot.total_revenue,
+
+                "total_cost":
+                    snapshot.total_cost,
+
+                "total_profit":
+                    snapshot.total_profit,
+
+                "total_orders":
+                    snapshot.total_orders,
+
+                "total_customers":
+                    snapshot.total_customers,
+
+                "average_order_value":
+                    snapshot.average_order_value,
+
+                "profit_margin_percentage":
+                    snapshot.profit_margin_percentage,
+            }
+            for snapshot in snapshots
+        ]
+    }
+
+
+# ==========================================
+# SNAPSHOT COMPARISON
+# ==========================================
+
+@app.get("/analytics/snapshots/compare")
+def compare_snapshots(
+    db: Session = Depends(get_db)
+):
+
+    snapshots = (
+        db.query(StoreSnapshotDB)
+        .order_by(
+            StoreSnapshotDB.snapshot_date.desc()
+        )
+        .all()
+    )
+
+    if len(snapshots) < 2:
+
+        raise HTTPException(
+            status_code=400,
+            detail="At least two snapshots are required for comparison"
+        )
+
+    current = snapshots[0]
+    previous = snapshots[1]
+
+    revenue_change = (
+        current.total_revenue
+        - previous.total_revenue
+    )
+
+    cost_change = (
+        current.total_cost
+        - previous.total_cost
+    )
+
+    profit_change = (
+        current.total_profit
+        - previous.total_profit
+    )
+
+    orders_change = (
+        current.total_orders
+        - previous.total_orders
+    )
+
+    aov_change = (
+        current.average_order_value
+        - previous.average_order_value
+    )
+
+    def percentage_change(
+        current_value,
+        previous_value
+    ):
+
+        if previous_value == 0:
+
+            if current_value == 0:
+                return 0
+
+            return None
+
+        return (
+            (
+                current_value
+                - previous_value
+            )
+            / previous_value
+        ) * 100
+
+    revenue_percentage = percentage_change(
+        current.total_revenue,
+        previous.total_revenue
+    )
+
+    cost_percentage = percentage_change(
+        current.total_cost,
+        previous.total_cost
+    )
+
+    profit_percentage = percentage_change(
+        current.total_profit,
+        previous.total_profit
+    )
+
+    orders_percentage = percentage_change(
+        current.total_orders,
+        previous.total_orders
+    )
+
+    aov_percentage = percentage_change(
+        current.average_order_value,
+        previous.average_order_value
+    )
+
+    return {
+
+        "current_snapshot": {
+            "id":
+                current.id,
+
+            "snapshot_date":
+                current.snapshot_date,
+
+            "revenue":
+                current.total_revenue,
+
+            "cost":
+                current.total_cost,
+
+            "profit":
+                current.total_profit,
+
+            "orders":
+                current.total_orders,
+
+            "average_order_value":
+                current.average_order_value,
+        },
+
+        "previous_snapshot": {
+            "id":
+                previous.id,
+
+            "snapshot_date":
+                previous.snapshot_date,
+
+            "revenue":
+                previous.total_revenue,
+
+            "cost":
+                previous.total_cost,
+
+            "profit":
+                previous.total_profit,
+
+            "orders":
+                previous.total_orders,
+
+            "average_order_value":
+                previous.average_order_value,
+        },
+
+        "changes": {
+
+            "revenue_change":
+                revenue_change,
+
+            "cost_change":
+                cost_change,
+
+            "profit_change":
+                profit_change,
+
+            "orders_change":
+                orders_change,
+
+            "average_order_value_change":
+                aov_change,
+        },
+
+        "percentage_changes": {
+
+            "revenue_percentage_change":
+                revenue_percentage,
+
+            "cost_percentage_change":
+                cost_percentage,
+
+            "profit_percentage_change":
+                profit_percentage,
+
+            "orders_percentage_change":
+                orders_percentage,
+
+            "average_order_value_percentage_change":
+                aov_percentage,
+        },
+    }
