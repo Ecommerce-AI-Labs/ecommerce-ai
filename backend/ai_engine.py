@@ -53,7 +53,7 @@ def detect_multi_period_trend(
     if any(value is None for value in values):
         return None
 
-    # Reverse the values so we analyze
+    # Reverse so we analyze
     # oldest -> newest
     values = list(reversed(values))
 
@@ -127,6 +127,113 @@ def detect_multi_period_trend(
         "periods": len(values),
         "values": values,
     }
+
+
+# ==========================================
+# TREND MAGNITUDE
+# ==========================================
+
+def calculate_trend_magnitude(
+    snapshots: list[dict[str, Any]],
+    metric: str,
+    label: str,
+) -> dict[str, Any] | None:
+    """
+    Calculate the first-to-latest magnitude of change.
+
+    Snapshots are expected to be ordered
+    from newest to oldest.
+    """
+
+    if len(snapshots) < 2:
+        return None
+
+    values = [
+        snapshot.get(metric)
+        for snapshot in snapshots
+    ]
+
+    if any(value is None for value in values):
+        return None
+
+    # Because snapshots are newest -> oldest,
+    # the last value is the oldest and the
+    # first value is the newest.
+    first_value = values[-1]
+    latest_value = values[0]
+
+    absolute_change = latest_value - first_value
+
+    if first_value == 0:
+
+        if latest_value == 0:
+            percentage_change = 0
+        else:
+            percentage_change = None
+
+    else:
+
+        percentage_change = (
+            (latest_value - first_value)
+            / first_value
+        ) * 100
+
+    if latest_value > first_value:
+
+        direction = "increased"
+
+    elif latest_value < first_value:
+
+        direction = "decreased"
+
+    else:
+
+        direction = "unchanged"
+
+    return {
+        "metric": label,
+        "first_value": first_value,
+        "latest_value": latest_value,
+        "absolute_change": absolute_change,
+        "percentage_change": percentage_change,
+        "direction": direction,
+        "periods": len(snapshots),
+    }
+
+
+def analyze_trend_magnitudes(
+    snapshots: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """
+    Calculate first-to-latest magnitude for
+    the main business metrics.
+    """
+
+    if len(snapshots) < 2:
+        return []
+
+    metrics = [
+        ("total_revenue", "Revenue"),
+        ("total_profit", "Profit"),
+        ("total_orders", "Orders"),
+        ("average_order_value", "Average order value"),
+        ("total_cost", "Costs"),
+    ]
+
+    magnitudes = []
+
+    for metric, label in metrics:
+
+        magnitude = calculate_trend_magnitude(
+            snapshots=snapshots,
+            metric=metric,
+            label=label,
+        )
+
+        if magnitude is not None:
+            magnitudes.append(magnitude)
+
+    return magnitudes
 
 
 def analyze_multi_period_trends(
@@ -1307,6 +1414,18 @@ def generate_insights(
         historical_snapshots
     )
 
+    # ==========================================
+    # TREND MAGNITUDE ANALYSIS
+    # ==========================================
+
+    trend_magnitude_analysis = analyze_trend_magnitudes(
+        historical_snapshots
+    )
+
+    # ==========================================
+    # MULTI-PERIOD TREND INSIGHTS
+    # ==========================================
+
     if len(historical_snapshots) >= 3:
 
         for trend in multi_period_analysis.get(
@@ -1434,6 +1553,395 @@ def generate_insights(
                     "whether supplier costs or operating expenses "
                     "are increasing faster than revenue."
                 )
+
+    # ==========================================
+    # TREND MAGNITUDE INSIGHTS
+    # ==========================================
+
+    if len(historical_snapshots) >= 2:
+
+        magnitude_map = {
+            item.get("metric"): item
+            for item in trend_magnitude_analysis
+        }
+
+        revenue_magnitude = magnitude_map.get(
+            "Revenue"
+        )
+
+        profit_magnitude = magnitude_map.get(
+            "Profit"
+        )
+
+        orders_magnitude = magnitude_map.get(
+            "Orders"
+        )
+
+        aov_magnitude = magnitude_map.get(
+            "Average order value"
+        )
+
+        cost_magnitude = magnitude_map.get(
+            "Costs"
+        )
+
+        # ==========================================
+        # REVENUE MAGNITUDE
+        # ==========================================
+
+        if revenue_magnitude:
+
+            percentage = revenue_magnitude.get(
+                "percentage_change"
+            )
+
+            absolute_change = revenue_magnitude.get(
+                "absolute_change",
+                0
+            )
+
+            direction = revenue_magnitude.get(
+                "direction"
+            )
+
+            if percentage is not None:
+
+                if direction == "increased":
+
+                    trend_insights.append(
+                        f"Revenue increased by "
+                        f"{percentage:.1f}% "
+                        f"from the earliest to the latest "
+                        f"snapshot."
+                    )
+
+                elif direction == "decreased":
+
+                    trend_insights.append(
+                        f"Revenue decreased by "
+                        f"{abs(percentage):.1f}% "
+                        f"from the earliest to the latest "
+                        f"snapshot."
+                    )
+
+            if (
+                direction == "increased"
+                and absolute_change > 0
+            ):
+
+                opportunities.append(
+                    f"Revenue has increased by "
+                    f"{format_money(absolute_change)} "
+                    f"from the earliest to the latest "
+                    f"snapshot."
+                )
+
+        # ==========================================
+        # PROFIT MAGNITUDE
+        # ==========================================
+
+        if profit_magnitude:
+
+            percentage = profit_magnitude.get(
+                "percentage_change"
+            )
+
+            direction = profit_magnitude.get(
+                "direction"
+            )
+
+            if percentage is not None:
+
+                if direction == "increased":
+
+                    trend_insights.append(
+                        f"Profit increased by "
+                        f"{percentage:.1f}% "
+                        f"from the earliest to the latest "
+                        f"snapshot."
+                    )
+
+                elif direction == "decreased":
+
+                    trend_insights.append(
+                        f"Profit decreased by "
+                        f"{abs(percentage):.1f}% "
+                        f"from the earliest to the latest "
+                        f"snapshot."
+                    )
+
+        # ==========================================
+        # ORDER MAGNITUDE
+        # ==========================================
+
+        if orders_magnitude:
+
+            percentage = orders_magnitude.get(
+                "percentage_change"
+            )
+
+            direction = orders_magnitude.get(
+                "direction"
+            )
+
+            if percentage is not None:
+
+                if direction == "increased":
+
+                    trend_insights.append(
+                        f"Order volume increased by "
+                        f"{percentage:.1f}% "
+                        f"from the earliest to the latest "
+                        f"snapshot."
+                    )
+
+                elif direction == "decreased":
+
+                    trend_insights.append(
+                        f"Order volume decreased by "
+                        f"{abs(percentage):.1f}% "
+                        f"from the earliest to the latest "
+                        f"snapshot."
+                    )
+
+        # ==========================================
+        # AOV MAGNITUDE
+        # ==========================================
+
+        if aov_magnitude:
+
+            percentage = aov_magnitude.get(
+                "percentage_change"
+            )
+
+            direction = aov_magnitude.get(
+                "direction"
+            )
+
+            if percentage is not None:
+
+                if direction == "increased":
+
+                    trend_insights.append(
+                        f"Average order value increased by "
+                        f"{percentage:.1f}% "
+                        f"from the earliest to the latest "
+                        f"snapshot."
+                    )
+
+                elif direction == "decreased":
+
+                    trend_insights.append(
+                        f"Average order value decreased by "
+                        f"{abs(percentage):.1f}% "
+                        f"from the earliest to the latest "
+                        f"snapshot."
+                    )
+
+        # ==========================================
+        # COST MAGNITUDE
+        # ==========================================
+
+        if cost_magnitude:
+
+            percentage = cost_magnitude.get(
+                "percentage_change"
+            )
+
+            direction = cost_magnitude.get(
+                "direction"
+            )
+
+            if percentage is not None:
+
+                if direction == "increased":
+
+                    trend_insights.append(
+                        f"Costs increased by "
+                        f"{percentage:.1f}% "
+                        f"from the earliest to the latest "
+                        f"snapshot."
+                    )
+
+                elif direction == "decreased":
+
+                    trend_insights.append(
+                        f"Costs decreased by "
+                        f"{abs(percentage):.1f}% "
+                        f"from the earliest to the latest "
+                        f"snapshot."
+                    )
+
+        # ==========================================
+        # BUSINESS SIGNAL:
+        # REVENUE + ORDERS + AOV
+        # ==========================================
+
+        if (
+            revenue_magnitude
+            and orders_magnitude
+            and aov_magnitude
+        ):
+
+            revenue_change_pct = (
+                revenue_magnitude.get(
+                    "percentage_change"
+                )
+            )
+
+            orders_change_pct = (
+                orders_magnitude.get(
+                    "percentage_change"
+                )
+            )
+
+            aov_change_pct = (
+                aov_magnitude.get(
+                    "percentage_change"
+                )
+            )
+
+            if (
+                revenue_change_pct is not None
+                and orders_change_pct is not None
+                and aov_change_pct is not None
+            ):
+
+                if (
+                    revenue_change_pct > 0
+                    and orders_change_pct > 0
+                    and aov_change_pct < 0
+                ):
+
+                    trend_insights.append(
+                        f"Revenue has increased by "
+                        f"{revenue_change_pct:.1f}% "
+                        f"while orders increased by "
+                        f"{orders_change_pct:.1f}% "
+                        f"and average order value decreased by "
+                        f"{abs(aov_change_pct):.1f}%. "
+                        f"This suggests revenue growth is being "
+                        f"driven primarily by higher order volume."
+                    )
+
+                    medium_priority_items.append(
+                        "Revenue growth is being driven primarily "
+                        "by higher order volume while average "
+                        "order value is declining."
+                    )
+
+                    recommendations.append(
+                        "Investigate ways to increase basket size "
+                        "through bundles, complementary products, "
+                        "cross-selling, and appropriate upselling."
+                    )
+
+        # ==========================================
+        # BUSINESS SIGNAL:
+        # REVENUE + PROFIT
+        # ==========================================
+
+        if (
+            revenue_magnitude
+            and profit_magnitude
+        ):
+
+            revenue_change_pct = (
+                revenue_magnitude.get(
+                    "percentage_change"
+                )
+            )
+
+            profit_change_pct = (
+                profit_magnitude.get(
+                    "percentage_change"
+                )
+            )
+
+            if (
+                revenue_change_pct is not None
+                and profit_change_pct is not None
+            ):
+
+                if (
+                    revenue_change_pct > 0
+                    and profit_change_pct > revenue_change_pct
+                ):
+
+                    opportunities.append(
+                        "Profit is growing faster than revenue "
+                        "across the analyzed snapshots, suggesting "
+                        "improving profitability efficiency."
+                    )
+
+                elif (
+                    revenue_change_pct > 0
+                    and profit_change_pct < 0
+                ):
+
+                    attention_items.append(
+                        "Revenue has increased across the analyzed "
+                        "snapshots while profit has declined."
+                    )
+
+                    high_priority_items.append(
+                        "Revenue growth is not translating into "
+                        "profit growth."
+                    )
+
+                    recommendations.append(
+                        "Investigate pricing, product margins, "
+                        "supplier costs, discounting, and operating "
+                        "expenses."
+                    )
+
+        # ==========================================
+        # BUSINESS SIGNAL:
+        # REVENUE + COSTS
+        # ==========================================
+
+        if (
+            revenue_magnitude
+            and cost_magnitude
+        ):
+
+            revenue_change_pct = (
+                revenue_magnitude.get(
+                    "percentage_change"
+                )
+            )
+
+            cost_change_pct = (
+                cost_magnitude.get(
+                    "percentage_change"
+                )
+            )
+
+            if (
+                revenue_change_pct is not None
+                and cost_change_pct is not None
+            ):
+
+                if (
+                    revenue_change_pct > 0
+                    and cost_change_pct > revenue_change_pct
+                ):
+
+                    attention_items.append(
+                        "Costs have grown faster than revenue "
+                        "across the analyzed snapshots."
+                    )
+
+                    high_priority_items.append(
+                        "Cost growth is outpacing revenue growth."
+                    )
+
+                    recommendations.append(
+                        "Investigate supplier pricing, operating "
+                        "expenses, product margins, and other "
+                        "cost drivers before cost growth puts "
+                        "further pressure on profitability."
+                    )
 
     # ==========================================
     # MULTI-PERIOD COMBINED SIGNALS
@@ -1684,6 +2192,9 @@ def generate_insights(
 
         "multi_period_analysis":
             multi_period_analysis,
+
+        "trend_magnitude_analysis":
+            trend_magnitude_analysis,
 
         "opportunities":
             opportunities,
