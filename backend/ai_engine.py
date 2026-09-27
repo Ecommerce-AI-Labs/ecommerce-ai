@@ -53,8 +53,7 @@ def detect_multi_period_trend(
     if any(value is None for value in values):
         return None
 
-    # Reverse so we analyze
-    # oldest -> newest
+    # Reverse newest -> oldest into oldest -> newest
     values = list(reversed(values))
 
     increases = 0
@@ -139,7 +138,7 @@ def calculate_trend_magnitude(
     label: str,
 ) -> dict[str, Any] | None:
     """
-    Calculate the first-to-latest magnitude of change.
+    Calculate first-to-latest magnitude of change.
 
     Snapshots are expected to be ordered
     from newest to oldest.
@@ -156,27 +155,20 @@ def calculate_trend_magnitude(
     if any(value is None for value in values):
         return None
 
-    # Because snapshots are newest -> oldest,
-    # the last value is the oldest and the
-    # first value is the newest.
+    # Newest -> oldest
+    # Therefore:
+    # values[-1] = earliest
+    # values[0] = latest
+
     first_value = values[-1]
     latest_value = values[0]
 
     absolute_change = latest_value - first_value
 
-    if first_value == 0:
-
-        if latest_value == 0:
-            percentage_change = 0
-        else:
-            percentage_change = None
-
-    else:
-
-        percentage_change = (
-            (latest_value - first_value)
-            / first_value
-        ) * 100
+    percentage_change = calculate_percentage_change(
+        latest_value,
+        first_value
+    )
 
     if latest_value > first_value:
 
@@ -1454,10 +1446,6 @@ def generate_insights(
                 f"across {periods} snapshots."
             )
 
-            # ======================================
-            # CONSISTENT REVENUE GROWTH
-            # ======================================
-
             if (
                 metric == "Revenue"
                 and direction == "increasing"
@@ -1474,10 +1462,6 @@ def generate_insights(
                     "the consistent revenue growth."
                 )
 
-            # ======================================
-            # CONSISTENT PROFIT GROWTH
-            # ======================================
-
             if (
                 metric == "Profit"
                 and direction == "increasing"
@@ -1487,10 +1471,6 @@ def generate_insights(
                     "Profit has increased consistently "
                     "across multiple snapshots."
                 )
-
-            # ======================================
-            # CONSISTENT ORDER GROWTH
-            # ======================================
 
             if (
                 metric == "Orders"
@@ -1507,10 +1487,6 @@ def generate_insights(
                     "because consistent order growth can increase "
                     "pressure on available stock."
                 )
-
-            # ======================================
-            # CONSISTENT AOV DECLINE
-            # ======================================
 
             if (
                 metric == "Average order value"
@@ -1533,10 +1509,6 @@ def generate_insights(
                     "or complementary products to improve "
                     "average order value."
                 )
-
-            # ======================================
-            # CONSISTENT COST GROWTH
-            # ======================================
 
             if (
                 metric == "Costs"
@@ -1565,25 +1537,13 @@ def generate_insights(
             for item in trend_magnitude_analysis
         }
 
-        revenue_magnitude = magnitude_map.get(
-            "Revenue"
-        )
-
-        profit_magnitude = magnitude_map.get(
-            "Profit"
-        )
-
-        orders_magnitude = magnitude_map.get(
-            "Orders"
-        )
-
+        revenue_magnitude = magnitude_map.get("Revenue")
+        profit_magnitude = magnitude_map.get("Profit")
+        orders_magnitude = magnitude_map.get("Orders")
         aov_magnitude = magnitude_map.get(
             "Average order value"
         )
-
-        cost_magnitude = magnitude_map.get(
-            "Costs"
-        )
+        cost_magnitude = magnitude_map.get("Costs")
 
         # ==========================================
         # REVENUE MAGNITUDE
@@ -1783,22 +1743,16 @@ def generate_insights(
             and aov_magnitude
         ):
 
-            revenue_change_pct = (
-                revenue_magnitude.get(
-                    "percentage_change"
-                )
+            revenue_change_pct = revenue_magnitude.get(
+                "percentage_change"
             )
 
-            orders_change_pct = (
-                orders_magnitude.get(
-                    "percentage_change"
-                )
+            orders_change_pct = orders_magnitude.get(
+                "percentage_change"
             )
 
-            aov_change_pct = (
-                aov_magnitude.get(
-                    "percentage_change"
-                )
+            aov_change_pct = aov_magnitude.get(
+                "percentage_change"
             )
 
             if (
@@ -1846,16 +1800,12 @@ def generate_insights(
             and profit_magnitude
         ):
 
-            revenue_change_pct = (
-                revenue_magnitude.get(
-                    "percentage_change"
-                )
+            revenue_change_pct = revenue_magnitude.get(
+                "percentage_change"
             )
 
-            profit_change_pct = (
-                profit_magnitude.get(
-                    "percentage_change"
-                )
+            profit_change_pct = profit_magnitude.get(
+                "percentage_change"
             )
 
             if (
@@ -1905,16 +1855,12 @@ def generate_insights(
             and cost_magnitude
         ):
 
-            revenue_change_pct = (
-                revenue_magnitude.get(
-                    "percentage_change"
-                )
+            revenue_change_pct = revenue_magnitude.get(
+                "percentage_change"
             )
 
-            cost_change_pct = (
-                cost_magnitude.get(
-                    "percentage_change"
-                )
+            cost_change_pct = cost_magnitude.get(
+                "percentage_change"
             )
 
             if (
@@ -1955,25 +1901,11 @@ def generate_insights(
         )
     }
 
-    revenue_trend = trend_map.get(
-        "Revenue"
-    )
-
-    profit_trend = trend_map.get(
-        "Profit"
-    )
-
-    orders_trend = trend_map.get(
-        "Orders"
-    )
-
-    aov_trend = trend_map.get(
-        "Average order value"
-    )
-
-    cost_trend = trend_map.get(
-        "Costs"
-    )
+    revenue_trend = trend_map.get("Revenue")
+    profit_trend = trend_map.get("Profit")
+    orders_trend = trend_map.get("Orders")
+    aov_trend = trend_map.get("Average order value")
+    cost_trend = trend_map.get("Costs")
 
     # ==========================================
     # GROWTH + AOV PRESSURE
@@ -2083,49 +2015,17 @@ def generate_insights(
     # REMOVE DUPLICATES
     # ==========================================
 
-    strengths = list(
-        dict.fromkeys(strengths)
-    )
-
-    attention_items = list(
-        dict.fromkeys(attention_items)
-    )
-
-    product_insights = list(
-        dict.fromkeys(product_insights)
-    )
-
-    inventory_insights = list(
-        dict.fromkeys(inventory_insights)
-    )
-
-    customer_insights = list(
-        dict.fromkeys(customer_insights)
-    )
-
-    trend_insights = list(
-        dict.fromkeys(trend_insights)
-    )
-
-    critical_items = list(
-        dict.fromkeys(critical_items)
-    )
-
-    high_priority_items = list(
-        dict.fromkeys(high_priority_items)
-    )
-
-    medium_priority_items = list(
-        dict.fromkeys(medium_priority_items)
-    )
-
-    opportunities = list(
-        dict.fromkeys(opportunities)
-    )
-
-    recommendations = list(
-        dict.fromkeys(recommendations)
-    )
+    strengths = list(dict.fromkeys(strengths))
+    attention_items = list(dict.fromkeys(attention_items))
+    product_insights = list(dict.fromkeys(product_insights))
+    inventory_insights = list(dict.fromkeys(inventory_insights))
+    customer_insights = list(dict.fromkeys(customer_insights))
+    trend_insights = list(dict.fromkeys(trend_insights))
+    critical_items = list(dict.fromkeys(critical_items))
+    high_priority_items = list(dict.fromkeys(high_priority_items))
+    medium_priority_items = list(dict.fromkeys(medium_priority_items))
+    opportunities = list(dict.fromkeys(opportunities))
+    recommendations = list(dict.fromkeys(recommendations))
 
     # ==========================================
     # FINAL STRUCTURED RESPONSE
@@ -2134,71 +2034,39 @@ def generate_insights(
     return {
 
         "summary": {
-
-            "revenue":
-                revenue,
-
-            "cost":
-                cost,
-
-            "profit":
-                profit,
-
-            "orders":
-                orders,
-
-            "customers":
-                total_customers,
-
-            "average_order_value":
-                average_order_value,
-
-            "profit_margin_percentage":
-                profit_margin
+            "revenue": revenue,
+            "cost": cost,
+            "profit": profit,
+            "orders": orders,
+            "customers": total_customers,
+            "average_order_value": average_order_value,
+            "profit_margin_percentage": profit_margin,
         },
 
         "store_health": {
-
-            "strengths":
-                strengths,
-
-            "attention_items":
-                attention_items
+            "strengths": strengths,
+            "attention_items": attention_items,
         },
 
         "priority_analysis": {
-
-            "critical":
-                critical_items,
-
-            "high":
-                high_priority_items,
-
-            "medium":
-                medium_priority_items
+            "critical": critical_items,
+            "high": high_priority_items,
+            "medium": medium_priority_items,
         },
 
-        "product_analysis":
-            product_insights,
+        "product_analysis": product_insights,
 
-        "inventory_analysis":
-            inventory_insights,
+        "inventory_analysis": inventory_insights,
 
-        "customer_analysis":
-            customer_insights,
+        "customer_analysis": customer_insights,
 
-        "trend_analysis":
-            trend_insights,
+        "trend_analysis": trend_insights,
 
-        "multi_period_analysis":
-            multi_period_analysis,
+        "multi_period_analysis": multi_period_analysis,
 
-        "trend_magnitude_analysis":
-            trend_magnitude_analysis,
+        "trend_magnitude_analysis": trend_magnitude_analysis,
 
-        "opportunities":
-            opportunities,
+        "opportunities": opportunities,
 
-        "recommendations":
-            recommendations
+        "recommendations": recommendations,
     }

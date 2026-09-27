@@ -1,5 +1,13 @@
 from pydantic import BaseModel
-from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime
+from sqlalchemy import (
+    Column,
+    Integer,
+    String,
+    Float,
+    ForeignKey,
+    DateTime,
+    JSON,
+)
 from sqlalchemy.orm import relationship
 from app.database import Base
 from datetime import datetime
@@ -62,7 +70,10 @@ class CustomerDB(Base):
     name = Column(String, nullable=False)
     email = Column(String, unique=True, nullable=False)
 
-    orders = relationship("OrderDB", back_populates="customer")
+    orders = relationship(
+        "OrderDB",
+        back_populates="customer"
+    )
 
 
 class OrderDB(Base):
@@ -141,4 +152,45 @@ class StoreSnapshotDB(Base):
     profit_margin_percentage = Column(
         Float,
         nullable=False
+    )
+
+
+# =========================
+# SHOPIFY PRODUCT MODEL
+# =========================
+
+class ShopifyProduct(Base):
+    __tablename__ = "shopify_products"
+
+    id = Column(
+        Integer,
+        primary_key=True,
+        index=True
+    )
+
+    shopify_id = Column(
+        String,
+        unique=True,
+        nullable=False,
+        index=True
+    )
+
+    title = Column(
+        String,
+        nullable=False
+    )
+
+    status = Column(
+        String,
+        nullable=True
+    )
+
+    total_inventory = Column(
+        Integer,
+        nullable=True
+    )
+
+    variants = Column(
+        JSON,
+        nullable=True
     )

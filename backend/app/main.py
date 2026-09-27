@@ -12,10 +12,16 @@ from app.models import (
     OrderDB,
     StoreMetrics,
     StoreSnapshotDB,
+    ShopifyProduct
 )
 
 from ai_engine import generate_insights
-
+from business_questions import generate_business_questions
+from answer_engine import generate_business_answers
+from question_engine import understand_question
+from query_engine import answer_business_question
+from recommendation_engine import generate_business_recommendations
+from data_selector import select_relevant_data
 from datetime import datetime
 
 
@@ -655,6 +661,7 @@ def customer_analytics(
                 "name": customer.name,
                 "email": customer.email,
                 "total_orders": total_orders,
+                "total_revenue": total_spend,
                 "total_spend": total_spend,
                 "total_profit": total_profit,
                 "average_order_value": average_order_value,
@@ -876,33 +883,17 @@ def ai_insights(
     db: Session = Depends(get_db)
 ):
 
-    # ==========================================
-    # CURRENT STORE DATA
-    # ==========================================
-
     store_data = store_metrics(
         db
     )
-
-    # ==========================================
-    # PRODUCT DATA
-    # ==========================================
 
     product_data = product_analytics(
         db
     )
 
-    # ==========================================
-    # CUSTOMER DATA
-    # ==========================================
-
     customer_data = customer_analytics(
         db
     )
-
-    # ==========================================
-    # SNAPSHOT COMPARISON
-    # ==========================================
 
     snapshots = (
         db.query(StoreSnapshotDB)
@@ -992,91 +983,48 @@ def ai_insights(
         comparison_data = {
 
             "current_snapshot": {
-                "id":
-                    current_snapshot.id,
-
-                "snapshot_date":
-                    current_snapshot.snapshot_date,
-
-                "revenue":
-                    current_snapshot.total_revenue,
-
-                "cost":
-                    current_snapshot.total_cost,
-
-                "profit":
-                    current_snapshot.total_profit,
-
-                "orders":
-                    current_snapshot.total_orders,
-
+                "id": current_snapshot.id,
+                "snapshot_date": current_snapshot.snapshot_date,
+                "revenue": current_snapshot.total_revenue,
+                "cost": current_snapshot.total_cost,
+                "profit": current_snapshot.total_profit,
+                "orders": current_snapshot.total_orders,
                 "average_order_value":
                     current_snapshot.average_order_value,
             },
 
             "previous_snapshot": {
-                "id":
-                    previous_snapshot.id,
-
-                "snapshot_date":
-                    previous_snapshot.snapshot_date,
-
-                "revenue":
-                    previous_snapshot.total_revenue,
-
-                "cost":
-                    previous_snapshot.total_cost,
-
-                "profit":
-                    previous_snapshot.total_profit,
-
-                "orders":
-                    previous_snapshot.total_orders,
-
+                "id": previous_snapshot.id,
+                "snapshot_date": previous_snapshot.snapshot_date,
+                "revenue": previous_snapshot.total_revenue,
+                "cost": previous_snapshot.total_cost,
+                "profit": previous_snapshot.total_profit,
+                "orders": previous_snapshot.total_orders,
                 "average_order_value":
                     previous_snapshot.average_order_value,
             },
 
             "changes": {
-
-                "revenue_change":
-                    revenue_change,
-
-                "cost_change":
-                    cost_change,
-
-                "profit_change":
-                    profit_change,
-
-                "orders_change":
-                    orders_change,
-
-                "average_order_value_change":
-                    aov_change,
+                "revenue_change": revenue_change,
+                "cost_change": cost_change,
+                "profit_change": profit_change,
+                "orders_change": orders_change,
+                "average_order_value_change": aov_change,
             },
 
             "percentage_changes": {
-
                 "revenue_percentage_change":
                     revenue_percentage_change,
-
                 "cost_percentage_change":
                     cost_percentage_change,
-
                 "profit_percentage_change":
                     profit_percentage_change,
-
                 "orders_percentage_change":
                     orders_percentage_change,
-
                 "average_order_value_percentage_change":
                     aov_percentage_change,
             },
         }
-
-    # ==========================================
-    # MULTI-PERIOD SNAPSHOTS
-    # ==========================================
 
     historical_snapshots = []
 
@@ -1084,38 +1032,25 @@ def ai_insights(
 
         historical_snapshots.append(
             {
-                "id":
-                    snapshot.id,
-
+                "id": snapshot.id,
                 "snapshot_date":
                     snapshot.snapshot_date,
-
                 "total_revenue":
                     snapshot.total_revenue,
-
                 "total_cost":
                     snapshot.total_cost,
-
                 "total_profit":
                     snapshot.total_profit,
-
                 "total_orders":
                     snapshot.total_orders,
-
                 "total_customers":
                     snapshot.total_customers,
-
                 "average_order_value":
                     snapshot.average_order_value,
-
                 "profit_margin_percentage":
                     snapshot.profit_margin_percentage,
             }
         )
-
-    # ==========================================
-    # GENERATE AI INSIGHTS
-    # ==========================================
 
     insights = generate_insights(
         store_data=store_data,
@@ -1129,6 +1064,124 @@ def ai_insights(
 
 
 # ==========================================
+# AI BUSINESS QUESTIONS
+# ==========================================
+
+@app.get("/ai/questions")
+def ai_questions(
+    db: Session = Depends(get_db)
+):
+
+    store_data = store_metrics(db)
+    product_data = product_analytics(db)
+    customer_data = customer_analytics(db)
+
+    snapshots = (
+        db.query(StoreSnapshotDB)
+        .order_by(
+            StoreSnapshotDB.snapshot_date.desc()
+        )
+        .all()
+    )
+
+    historical_snapshots = []
+
+    for snapshot in snapshots:
+
+        historical_snapshots.append(
+            {
+                "id": snapshot.id,
+                "snapshot_date":
+                    snapshot.snapshot_date,
+                "total_revenue":
+                    snapshot.total_revenue,
+                "total_cost":
+                    snapshot.total_cost,
+                "total_profit":
+                    snapshot.total_profit,
+                "total_orders":
+                    snapshot.total_orders,
+                "total_customers":
+                    snapshot.total_customers,
+                "average_order_value":
+                    snapshot.average_order_value,
+                "profit_margin_percentage":
+                    snapshot.profit_margin_percentage,
+            }
+        )
+
+    questions = generate_business_questions(
+        store_data=store_data,
+        product_data=product_data,
+        customer_data=customer_data,
+        historical_snapshots=historical_snapshots,
+    )
+
+    return {
+        "questions": questions
+    }
+
+
+# ==========================================
+# AI BUSINESS ANSWERS
+# ==========================================
+
+@app.get("/ai/answers")
+def ai_answers(
+    db: Session = Depends(get_db)
+):
+
+    store_data = store_metrics(db)
+    product_data = product_analytics(db)
+    customer_data = customer_analytics(db)
+
+    snapshots = (
+        db.query(StoreSnapshotDB)
+        .order_by(
+            StoreSnapshotDB.snapshot_date.desc()
+        )
+        .all()
+    )
+
+    historical_snapshots = []
+
+    for snapshot in snapshots:
+
+        historical_snapshots.append(
+            {
+                "id": snapshot.id,
+                "snapshot_date":
+                    snapshot.snapshot_date,
+                "total_revenue":
+                    snapshot.total_revenue,
+                "total_cost":
+                    snapshot.total_cost,
+                "total_profit":
+                    snapshot.total_profit,
+                "total_orders":
+                    snapshot.total_orders,
+                "total_customers":
+                    snapshot.total_customers,
+                "average_order_value":
+                    snapshot.average_order_value,
+                "profit_margin_percentage":
+                    snapshot.profit_margin_percentage,
+            }
+        )
+
+    answers = generate_business_answers(
+        store_data=store_data,
+        product_data=product_data,
+        customer_data=customer_data,
+        historical_snapshots=historical_snapshots,
+    )
+
+    return {
+        "answers": answers
+    }
+
+
+# ==========================================
 # CREATE ANALYTICS SNAPSHOT
 # ==========================================
 
@@ -1137,30 +1190,15 @@ def create_snapshot(
     db: Session = Depends(get_db)
 ):
 
-    metrics = store_metrics(
-        db
-    )["store_summary"]
+    metrics = store_metrics(db)["store_summary"]
 
     snapshot = StoreSnapshotDB(
-
-        total_revenue=
-            metrics["total_revenue"],
-
-        total_cost=
-            metrics["total_cost"],
-
-        total_profit=
-            metrics["total_profit"],
-
-        total_orders=
-            metrics["total_orders"],
-
-        total_customers=
-            metrics["total_customers"],
-
-        average_order_value=
-            metrics["average_order_value"],
-
+        total_revenue=metrics["total_revenue"],
+        total_cost=metrics["total_cost"],
+        total_profit=metrics["total_profit"],
+        total_orders=metrics["total_orders"],
+        total_customers=metrics["total_customers"],
+        average_order_value=metrics["average_order_value"],
         profit_margin_percentage=
             metrics["profit_margin_percentage"],
     )
@@ -1174,30 +1212,21 @@ def create_snapshot(
             "Analytics snapshot created successfully",
 
         "snapshot": {
-            "id":
-                snapshot.id,
-
+            "id": snapshot.id,
             "snapshot_date":
                 snapshot.snapshot_date,
-
             "total_revenue":
                 snapshot.total_revenue,
-
             "total_cost":
                 snapshot.total_cost,
-
             "total_profit":
                 snapshot.total_profit,
-
             "total_orders":
                 snapshot.total_orders,
-
             "total_customers":
                 snapshot.total_customers,
-
             "average_order_value":
                 snapshot.average_order_value,
-
             "profit_margin_percentage":
                 snapshot.profit_margin_percentage,
         },
@@ -1224,30 +1253,21 @@ def get_snapshots(
     return {
         "snapshots": [
             {
-                "id":
-                    snapshot.id,
-
+                "id": snapshot.id,
                 "snapshot_date":
                     snapshot.snapshot_date,
-
                 "total_revenue":
                     snapshot.total_revenue,
-
                 "total_cost":
                     snapshot.total_cost,
-
                 "total_profit":
                     snapshot.total_profit,
-
                 "total_orders":
                     snapshot.total_orders,
-
                 "total_customers":
                     snapshot.total_customers,
-
                 "average_order_value":
                     snapshot.average_order_value,
-
                 "profit_margin_percentage":
                     snapshot.profit_margin_percentage,
             }
@@ -1354,86 +1374,238 @@ def compare_snapshots(
     )
 
     return {
-
         "current_snapshot": {
-            "id":
-                current.id,
-
+            "id": current.id,
             "snapshot_date":
                 current.snapshot_date,
-
             "revenue":
                 current.total_revenue,
-
             "cost":
                 current.total_cost,
-
             "profit":
                 current.total_profit,
-
             "orders":
                 current.total_orders,
-
             "average_order_value":
                 current.average_order_value,
         },
 
         "previous_snapshot": {
-            "id":
-                previous.id,
-
+            "id": previous.id,
             "snapshot_date":
                 previous.snapshot_date,
-
             "revenue":
                 previous.total_revenue,
-
             "cost":
                 previous.total_cost,
-
             "profit":
                 previous.total_profit,
-
             "orders":
                 previous.total_orders,
-
             "average_order_value":
                 previous.average_order_value,
         },
 
         "changes": {
-
             "revenue_change":
                 revenue_change,
-
             "cost_change":
                 cost_change,
-
             "profit_change":
                 profit_change,
-
             "orders_change":
                 orders_change,
-
             "average_order_value_change":
                 aov_change,
         },
 
         "percentage_changes": {
-
             "revenue_percentage_change":
                 revenue_percentage,
-
             "cost_percentage_change":
                 cost_percentage,
-
             "profit_percentage_change":
                 profit_percentage,
-
             "orders_percentage_change":
                 orders_percentage,
-
-            "average_order_value_percentage_change":
+            "average_order_value_change":
                 aov_percentage,
         },
+    }
+
+
+# ==========================================
+# AI BUSINESS QUESTION ANSWER
+# ==========================================
+
+@app.get("/ai/ask")
+def ai_ask(
+    question: str,
+    db: Session = Depends(get_db)
+):
+
+    # ==========================================
+    # UNDERSTAND THE QUESTION
+    # ==========================================
+
+    understanding = understand_question(
+        question
+    )
+
+    intent = understanding.get(
+        "intent",
+        "unknown"
+    )
+
+    # ==========================================
+    # GET CURRENT BUSINESS DATA
+    # ==========================================
+
+    store_data = store_metrics(db)
+    product_data = product_analytics(db)
+    customer_data = customer_analytics(db)
+
+    # ==========================================
+    # GET HISTORICAL SNAPSHOTS
+    # ==========================================
+
+    snapshots = (
+        db.query(StoreSnapshotDB)
+        .order_by(
+            StoreSnapshotDB.snapshot_date.desc()
+        )
+        .all()
+    )
+
+    historical_snapshots = []
+
+    for snapshot in snapshots:
+
+        historical_snapshots.append(
+            {
+                "id": snapshot.id,
+                "snapshot_date":
+                    snapshot.snapshot_date,
+                "total_revenue":
+                    snapshot.total_revenue,
+                "total_cost":
+                    snapshot.total_cost,
+                "total_profit":
+                    snapshot.total_profit,
+                "total_orders":
+                    snapshot.total_orders,
+                "total_customers":
+                    snapshot.total_customers,
+                "average_order_value":
+                    snapshot.average_order_value,
+                "profit_margin_percentage":
+                    snapshot.profit_margin_percentage,
+            }
+        )
+
+    # ==========================================
+    # SELECT RELEVANT DATA
+    # ==========================================
+
+    selected_data = select_relevant_data(
+        intent=intent,
+        store_data=store_data,
+        product_data=product_data,
+        customer_data=customer_data,
+        historical_snapshots=historical_snapshots,
+    )
+
+    # ==========================================
+    # ANSWER USING ONLY SELECTED DATA
+    # ==========================================
+
+    answer = answer_business_question(
+        intent=intent,
+        selected_data=selected_data,
+    )
+
+    # ==========================================
+    # RETURN COMPLETE RESPONSE
+    # ==========================================
+
+    return {
+        "question": question,
+        "understanding": understanding,
+        "selected_data": selected_data,
+        "answer": answer,
+    }
+
+
+# ==========================================
+# AI BUSINESS RECOMMENDATIONS
+# ==========================================
+
+@app.get("/ai/recommendations")
+def ai_recommendations(
+    db: Session = Depends(get_db)
+):
+
+    # ==========================================
+    # GET CURRENT BUSINESS DATA
+    # ==========================================
+
+    store_data = store_metrics(db)
+    product_data = product_analytics(db)
+    customer_data = customer_analytics(db)
+
+    # ==========================================
+    # GET HISTORICAL SNAPSHOTS
+    # ==========================================
+
+    snapshots = (
+        db.query(StoreSnapshotDB)
+        .order_by(
+            StoreSnapshotDB.snapshot_date.desc()
+        )
+        .all()
+    )
+
+    historical_snapshots = []
+
+    for snapshot in snapshots:
+
+        historical_snapshots.append(
+            {
+                "id": snapshot.id,
+                "snapshot_date":
+                    snapshot.snapshot_date,
+                "total_revenue":
+                    snapshot.total_revenue,
+                "total_cost":
+                    snapshot.total_cost,
+                "total_profit":
+                    snapshot.total_profit,
+                "total_orders":
+                    snapshot.total_orders,
+                "total_customers":
+                    snapshot.total_customers,
+                "average_order_value":
+                    snapshot.average_order_value,
+                "profit_margin_percentage":
+                    snapshot.profit_margin_percentage,
+            }
+        )
+
+    # ==========================================
+    # GENERATE RECOMMENDATIONS
+    # ==========================================
+
+    recommendations = generate_business_recommendations(
+        store_data=store_data,
+        product_data=product_data,
+        customer_data=customer_data,
+        historical_snapshots=historical_snapshots,
+    )
+
+    # ==========================================
+    # RETURN RECOMMENDATIONS
+    # ==========================================
+
+    return {
+        "recommendations": recommendations
     }
