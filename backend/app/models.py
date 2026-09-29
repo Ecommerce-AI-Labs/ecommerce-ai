@@ -66,9 +66,23 @@ class CustomerDB(Base):
     __tablename__ = "customers"
 
     id = Column(Integer, primary_key=True, index=True)
-    customer_id = Column(String, unique=True, nullable=False)
-    name = Column(String, nullable=False)
-    email = Column(String, unique=True, nullable=False)
+
+    customer_id = Column(
+        String,
+        unique=True,
+        nullable=False
+    )
+
+    name = Column(
+        String,
+        nullable=False
+    )
+
+    email = Column(
+        String,
+        unique=True,
+        nullable=False
+    )
 
     orders = relationship(
         "OrderDB",
@@ -79,8 +93,17 @@ class CustomerDB(Base):
 class OrderDB(Base):
     __tablename__ = "orders"
 
-    id = Column(Integer, primary_key=True, index=True)
-    order_id = Column(String, unique=True, nullable=False)
+    id = Column(
+        Integer,
+        primary_key=True,
+        index=True
+    )
+
+    order_id = Column(
+        String,
+        unique=True,
+        nullable=False
+    )
 
     customer_id = Column(
         String,
@@ -88,10 +111,25 @@ class OrderDB(Base):
         nullable=False
     )
 
-    product_name = Column(String, nullable=False)
-    quantity = Column(Integer, nullable=False)
-    price = Column(Float, nullable=False)
-    cost = Column(Float, nullable=False)
+    product_name = Column(
+        String,
+        nullable=False
+    )
+
+    quantity = Column(
+        Integer,
+        nullable=False
+    )
+
+    price = Column(
+        Float,
+        nullable=False
+    )
+
+    cost = Column(
+        Float,
+        nullable=False
+    )
 
     order_date = Column(
         DateTime,
@@ -111,7 +149,11 @@ class OrderDB(Base):
 class StoreSnapshotDB(Base):
     __tablename__ = "store_snapshots"
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(
+        Integer,
+        primary_key=True,
+        index=True
+    )
 
     snapshot_date = Column(
         DateTime,
@@ -192,5 +234,115 @@ class ShopifyProduct(Base):
 
     variants = Column(
         JSON,
+        nullable=True
+    )
+
+
+# =========================
+# SHOPIFY ORDER MODEL
+# =========================
+
+class ShopifyOrder(Base):
+    __tablename__ = "shopify_orders"
+
+    id = Column(
+        Integer,
+        primary_key=True,
+        index=True
+    )
+
+    shopify_id = Column(
+        String,
+        unique=True,
+        nullable=False,
+        index=True
+    )
+
+    order_name = Column(
+        String,
+        nullable=False
+    )
+
+    created_at = Column(
+        DateTime,
+        nullable=False
+    )
+
+    total_price = Column(
+        Float,
+        nullable=False
+    )
+
+    currency = Column(
+        String,
+        nullable=False
+    )
+
+    customer_id = Column(
+        String,
+        nullable=True
+    )
+
+    customer_name = Column(
+        String,
+        nullable=True
+    )
+
+    customer_email = Column(
+        String,
+        nullable=True
+    )
+
+    line_items = Column(
+        JSON,
+        nullable=True
+    )
+    # =========================
+# SHOPIFY CUSTOMER MODEL
+# =========================
+
+class ShopifyCustomer(Base):
+    __tablename__ = "shopify_customers"
+
+    id = Column(
+        Integer,
+        primary_key=True,
+        index=True
+    )
+
+    shopify_id = Column(
+        String,
+        unique=True,
+        nullable=False,
+        index=True
+    )
+
+    first_name = Column(
+        String,
+        nullable=True
+    )
+
+    last_name = Column(
+        String,
+        nullable=True
+    )
+
+    email = Column(
+        String,
+        nullable=True
+    )
+
+    number_of_orders = Column(
+        Integer,
+        nullable=False
+    )
+
+    amount_spent = Column(
+        Float,
+        nullable=False
+    )
+
+    currency = Column(
+        String,
         nullable=True
     )

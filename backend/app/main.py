@@ -22,6 +22,9 @@ from question_engine import understand_question
 from query_engine import answer_business_question
 from recommendation_engine import generate_business_recommendations
 from data_selector import select_relevant_data
+
+from integrations.shopify.ai_adapter import get_shopify_ai_data
+
 from datetime import datetime
 
 
@@ -1608,4 +1611,96 @@ def ai_recommendations(
 
     return {
         "recommendations": recommendations
+    }
+# ==========================================
+# SHOPIFY AI ANALYTICS
+# ==========================================
+
+@app.get("/shopify/analytics")
+def shopify_analytics(
+    db: Session = Depends(get_db)
+):
+
+    data = get_shopify_ai_data(db)
+
+    return data
+# ==========================================
+# SHOPIFY AI BUSINESS QUESTION
+# ==========================================
+
+@app.get("/shopify/ai/ask")
+def shopify_ai_ask(
+    question: str,
+    db: Session = Depends(get_db)
+):
+
+    # ==========================================
+    # UNDERSTAND THE QUESTION
+    # ==========================================
+
+    understanding = understand_question(
+        question
+    )
+
+    intent = understanding.get(
+        "intent",
+        "unknown"
+    )
+
+    # ==========================================
+    # GET SHOPIFY AI DATA
+    # ==========================================
+
+    shopify_ai_data = get_shopify_ai_data(
+        db
+    )
+
+    store_data = shopify_ai_data[
+        "store_data"
+    ]
+
+    product_data = shopify_ai_data[
+        "product_data"
+    ]
+
+    customer_data = shopify_ai_data[
+        "customer_data"
+    ]
+
+    historical_snapshots = shopify_ai_data[
+        "historical_snapshots"
+    ]
+
+    # ==========================================
+    # SELECT RELEVANT DATA
+    # ==========================================
+
+    selected_data = select_relevant_data(
+        intent=intent,
+        store_data=store_data,
+        product_data=product_data,
+        customer_data=customer_data,
+        historical_snapshots=
+            historical_snapshots,
+    )
+
+    # ==========================================
+    # ANSWER THE QUESTION
+    # ==========================================
+
+    answer = answer_business_question(
+        intent=intent,
+        selected_data=selected_data,
+    )
+
+    # ==========================================
+    # RETURN RESPONSE
+    # ==========================================
+
+    return {
+        "question": question,
+        "source": "shopify",
+        "understanding": understanding,
+        "selected_data": selected_data,
+        "answer": answer,
     }
