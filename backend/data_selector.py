@@ -26,6 +26,8 @@ def select_relevant_data(
     if intent in {
         "store_performance",
         "store_profitability",
+        "store_revenue",
+        "average_order_value",
         "profit_trend",
         "profit_growth_product_analysis",
     }:
@@ -56,11 +58,25 @@ def select_relevant_data(
     # CUSTOMER DATA
     # ==========================================
 
-    if intent == "customer_value":
+    if intent in {
+        "customer_value",
+        "customer_count",
+    }:
 
         selected_data["customers"] = customer_data.get(
             "customers",
             []
+        )
+
+    # ==========================================
+    # CUSTOMER COUNT
+    # ==========================================
+
+    if intent == "customer_count":
+
+        selected_data["customer_count"] = customer_data.get(
+            "total_customers",
+            store_data.get("total_customers", 0)
         )
 
     # ==========================================

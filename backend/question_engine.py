@@ -119,14 +119,84 @@ def understand_question(
     ]
 
     if any(word in question for word in inventory_words):
+
+        # Highest inventory
+        if any(word in question for word in [
+            "most",
+            "highest",
+            "largest",
+            "maximum",
+            "max",
+            "most inventory",
+            "most stock",
+        ]):
+            return {
+                "intent": "inventory",
+                "category": "inventory",
+                "direction": "highest",
+                "confidence": 1.0,
+            }
+
+        # Lowest inventory
+        if any(word in question for word in [
+            "least",
+            "lowest",
+            "smallest",
+            "minimum",
+            "min",
+            "least inventory",
+            "least stock",
+            "low stock",
+            "running out",
+            "sold out",
+        ]):
+            return {
+                "intent": "inventory",
+                "category": "inventory",
+                "direction": "lowest",
+                "confidence": 1.0,
+            }
+
         return {
             "intent": "inventory",
             "category": "inventory",
+            "direction": "default",
             "confidence": 1.0,
         }
 
     # ==========================================
-    # CUSTOMER VALUE
+    # STORE REVENUE
+    # ==========================================
+
+    store_revenue_words = [
+        "how much revenue",
+        "total revenue",
+        "our revenue",
+        "we generate",
+        "we generated",
+        "revenue did we",
+        "sales did we",
+        "how much did we make",
+        "how much money did we make",
+        "total sales",
+        "store revenue",
+    ]
+
+    if (
+        any(word in question for word in store_revenue_words)
+        or (
+            "revenue" in question
+            and not any(word in question for word in product_words)
+        )
+    ):
+        return {
+            "intent": "store_revenue",
+            "category": "store",
+            "confidence": 1.0,
+        }
+
+    # ==========================================
+    # CUSTOMER COUNT
     # ==========================================
 
     customer_words = [
@@ -137,6 +207,49 @@ def understand_question(
         "buyer",
         "buyers",
     ]
+
+    customer_count_words = [
+        "how many",
+        "number of",
+        "count",
+        "total",
+        "do we have",
+        "have",
+    ]
+
+    if (
+        any(word in question for word in customer_words)
+        and any(word in question for word in customer_count_words)
+    ):
+        return {
+            "intent": "customer_count",
+            "category": "customers",
+            "confidence": 1.0,
+        }
+
+    # ==========================================
+    # AVERAGE ORDER VALUE
+    # ==========================================
+
+    aov_words = [
+        "average order value",
+        "average order",
+        "aov",
+        "average purchase value",
+        "average basket value",
+        "average transaction value",
+    ]
+
+    if any(word in question for word in aov_words):
+        return {
+            "intent": "average_order_value",
+            "category": "store",
+            "confidence": 1.0,
+        }
+
+    # ==========================================
+    # CUSTOMER VALUE
+    # ==========================================
 
     customer_value_words = [
         "valuable",

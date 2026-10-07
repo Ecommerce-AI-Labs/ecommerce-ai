@@ -23,42 +23,61 @@ def get_shopify_product_analytics(
         product_revenue = 0.0
         product_cost = 0.0
 
+        has_known_cost = False
+
         for variant in variants:
             quantity = variant.get("inventory_quantity") or 0
             price = float(variant.get("price") or 0)
-            unit_cost = float(variant.get("unit_cost") or 0)
+
+            raw_unit_cost = variant.get("unit_cost")
+
+            if raw_unit_cost is not None:
+                unit_cost = float(raw_unit_cost)
+                has_known_cost = True
+            else:
+                unit_cost = 0.0
 
             units_in_stock += quantity
 
-            product_revenue += (
-                quantity * price
+            product_revenue += quantity * price
+
+            if raw_unit_cost is not None:
+                product_cost += quantity * unit_cost
+
+        # We only calculate inventory value and potential profit
+        # when Shopify has provided a known product cost.
+        if has_known_cost:
+            inventory_value = round(product_cost, 2)
+            potential_profit = round(
+                product_revenue - product_cost,
+                2,
             )
 
-            product_cost += (
-                quantity * unit_cost
+            margin = (
+                ((product_revenue - product_cost) / product_revenue) * 100
+                if product_revenue > 0
+                else 0
             )
-
-        product_profit = (
-            product_revenue - product_cost
-        )
-
-        margin = (
-            (product_profit / product_revenue) * 100
-            if product_revenue > 0
-            else 0
-        )
+        else:
+            inventory_value = None
+            potential_profit = None
+            margin = None
 
         analytics.append({
             "shopify_id": product.shopify_id,
             "product_name": product.title,
             "status": product.status,
             "inventory": units_in_stock,
-            "inventory_value": product_cost,
-            "potential_revenue": product_revenue,
-            "potential_profit": product_profit,
-            "profit_margin_percentage": round(
-                margin,
+            "inventory_value": inventory_value,
+            "potential_revenue": round(
+                product_revenue,
                 2,
+            ),
+            "potential_profit": potential_profit,
+            "profit_margin_percentage": (
+                round(margin, 2)
+                if margin is not None
+                else None
             ),
         })
 
@@ -66,6 +85,8 @@ def get_shopify_product_analytics(
         "products": analytics,
         "total_products": len(analytics),
     }
+
+
 def get_shopify_order_analytics(
     db: Session,
 ) -> dict[str, Any]:
@@ -133,6 +154,8 @@ def get_shopify_order_analytics(
             product_sales.values()
         ),
     }
+
+
 def get_shopify_customer_analytics(
     db: Session,
 ) -> dict[str, Any]:
@@ -194,6 +217,8 @@ def get_shopify_customer_analytics(
         ),
         "customers": customer_list,
     }
+
+
 def get_shopify_analytics(
     db: Session,
 ) -> dict[str, Any]:
@@ -206,33 +231,36 @@ def get_shopify_analytics(
 
     total_cost = 0.0
 
-    for product in product_analytics["products"]:
-        sold_products = {
-            item["product_name"]: item
-            for item in order_analytics["products"]
-        }
+    sold_products = {
+        item["product_name"]: item
+        for item in order_analytics["products"]
+    }
 
+    for product in product_analytics["products"]:
         product_name = product["product_name"]
 
-        if product_name in sold_products:
-            units_sold = sold_products[
-                product_name
-            ]["units_sold"]
+        if product_name not in sold_products:
+            continue
 
-            variants = (
-                db.query(ShopifyProduct)
-                .filter(
-                    ShopifyProduct.shopify_id
-                    == product["shopify_id"]
-                )
-                .first()
+        units_sold = sold_products[
+            product_name
+        ]["units_sold"]
+
+        shopify_product = (
+            db.query(ShopifyProduct)
+            .filter(
+                ShopifyProduct.shopify_id
+                == product["shopify_id"]
             )
+            .first()
+        )
 
-            if variants:
-                for variant in variants.variants or []:
-                    unit_cost = float(
-                        variant.get("unit_cost") or 0
-                    )
+        if shopify_product:
+            for variant in shopify_product.variants or []:
+                raw_unit_cost = variant.get("unit_cost")
+
+                if raw_unit_cost is not None:
+                    unit_cost = float(raw_unit_cost)
 
                     total_cost += (
                         units_sold * unit_cost

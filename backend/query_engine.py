@@ -33,6 +33,119 @@ def answer_business_question(
     )
 
     # ==========================================
+    # STORE REVENUE
+    # ==========================================
+
+    if intent == "store_revenue":
+
+        revenue = store_summary.get(
+            "total_revenue",
+            0
+        )
+
+        orders = store_summary.get(
+            "total_orders",
+            0
+        )
+
+        profit = store_summary.get(
+            "total_profit",
+            0
+        )
+
+        return {
+            "intent": intent,
+            "answer": (
+                f"The store has generated "
+                f"{revenue:.2f} in total revenue "
+                f"from {orders} orders. "
+                f"Total profit is currently "
+                f"{profit:.2f}."
+            ),
+            "evidence": {
+                "total_revenue": revenue,
+                "total_orders": orders,
+                "total_profit": profit,
+            },
+        }
+
+    # ==========================================
+    # CUSTOMER COUNT
+    # ==========================================
+
+    if intent == "customer_count":
+
+        customer_count = selected_data.get(
+            "customer_count",
+            0
+        )
+
+        # If the selector did not provide the count,
+        # fall back to the store summary.
+        if customer_count == 0:
+
+            customer_count = store_summary.get(
+                "total_customers",
+                0
+            )
+
+        # If that is still unavailable, count
+        # the customer records that were selected.
+        if customer_count == 0 and customers:
+
+            customer_count = len(customers)
+
+        return {
+            "intent": intent,
+            "answer": (
+                f"The store currently has "
+                f"{customer_count} customers."
+            ),
+            "evidence": {
+                "total_customers": customer_count,
+            },
+        }
+
+    # ==========================================
+    # AVERAGE ORDER VALUE
+    # ==========================================
+
+    if intent == "average_order_value":
+
+        average_order_value = store_summary.get(
+            "average_order_value",
+            0
+        )
+
+        orders = store_summary.get(
+            "total_orders",
+            0
+        )
+
+        revenue = store_summary.get(
+            "total_revenue",
+            0
+        )
+
+        return {
+            "intent": intent,
+            "answer": (
+                f"The current average order value "
+                f"is {average_order_value:.2f}. "
+                f"This is based on {orders} orders "
+                f"and {revenue:.2f} in total revenue."
+            ),
+            "evidence": {
+                "average_order_value":
+                    average_order_value,
+                "total_orders":
+                    orders,
+                "total_revenue":
+                    revenue,
+            },
+        }
+
+    # ==========================================
     # PRODUCT PROFITABILITY
     # ==========================================
 
@@ -196,53 +309,85 @@ def answer_business_question(
                 "evidence": {},
             }
 
-        lowest_stock_product = min(
-            products,
-            key=lambda product: product.get(
-                "current_stock",
-                0
+        # The question engine adds "direction":
+        # highest / lowest / default.
+        #
+        # However, older selected_data may not contain
+        # direction, so default to lowest to preserve
+        # the previous inventory behavior.
+
+        direction = selected_data.get(
+            "direction",
+            "lowest"
+        )
+
+        if direction == "highest":
+
+            selected_product = max(
+                products,
+                key=lambda product: product.get(
+                    "current_stock",
+                    0
+                )
             )
+
+            stock_description = "the highest stock level"
+
+        else:
+
+            selected_product = min(
+                products,
+                key=lambda product: product.get(
+                    "current_stock",
+                    0
+                )
+            )
+
+            stock_description = "the lowest stock level"
+
+        product_name = selected_product.get(
+            "product_name"
+        )
+
+        current_stock = selected_product.get(
+            "current_stock",
+            0
+        )
+
+        units_sold = selected_product.get(
+            "units_sold",
+            0
+        )
+
+        total_profit = selected_product.get(
+            "total_profit",
+            0
         )
 
         return {
             "intent": intent,
             "answer": (
-                f"{lowest_stock_product.get('product_name')} "
-                f"currently has the lowest stock level, "
-                f"with "
-                f"{lowest_stock_product.get('current_stock', 0)} "
-                f"units remaining. "
-                f"It has sold "
-                f"{lowest_stock_product.get('units_sold', 0)} "
-                f"units and generated "
-                f"{lowest_stock_product.get('total_profit', 0):.2f} "
+                f"{product_name} currently has "
+                f"{stock_description}, with "
+                f"{current_stock} units remaining. "
+                f"It has sold {units_sold} units "
+                f"and generated {total_profit:.2f} "
                 f"in profit."
             ),
             "evidence": {
                 "product_name":
-                    lowest_stock_product.get(
-                        "product_name"
-                    ),
+                    product_name,
                 "current_stock":
-                    lowest_stock_product.get(
-                        "current_stock",
-                        0
-                    ),
+                    current_stock,
                 "units_sold":
-                    lowest_stock_product.get(
-                        "units_sold",
-                        0
-                    ),
+                    units_sold,
                 "total_revenue":
-                    lowest_stock_product.get(
+                    selected_product.get(
                         "total_revenue",
                         0
                     ),
                 "total_profit":
-                    lowest_stock_product.get(
-                        "total_profit",
-                        0
-                    ),
+                    total_profit,
             },
         }
 
@@ -455,10 +600,6 @@ def answer_business_question(
             0
         )
 
-        # ==========================================
-        # BASIC CHANGES
-        # ==========================================
-
         revenue_change = (
             latest_revenue
             - previous_revenue
@@ -483,21 +624,6 @@ def answer_business_question(
             else 0
         )
 
-        # ==========================================
-        # REVENUE DECOMPOSITION
-        #
-        # Revenue = Orders × AOV
-        #
-        # Order effect:
-        # change in orders × previous AOV
-        #
-        # AOV effect:
-        # previous orders × change in AOV
-        #
-        # Interaction:
-        # change in orders × change in AOV
-        # ==========================================
-
         order_effect = (
             orders_change
             * previous_aov
@@ -512,10 +638,6 @@ def answer_business_question(
             orders_change
             * aov_change
         )
-
-        # ==========================================
-        # REVENUE TREND DESCRIPTION
-        # ==========================================
 
         if revenue_change > 0:
 
@@ -551,10 +673,6 @@ def answer_business_question(
                 "Revenue remained unchanged between "
                 "the latest two snapshots."
             )
-
-        # ==========================================
-        # REVENUE DRIVER REASONING
-        # ==========================================
 
         if orders_change > 0 and aov_change > 0:
 
@@ -628,10 +746,6 @@ def answer_business_question(
                 "two snapshots."
             )
 
-        # ==========================================
-        # DRIVER DETAIL
-        # ==========================================
-
         driver_detail = (
             f"The calculated order-volume contribution "
             f"was {order_effect:.2f}, the calculated "
@@ -640,10 +754,6 @@ def answer_business_question(
             f"interaction effect was "
             f"{combined_effect:.2f}."
         )
-
-        # ==========================================
-        # RETURN RESULT
-        # ==========================================
 
         final_answer = (
             trend_description
@@ -659,40 +769,28 @@ def answer_business_question(
             "evidence": {
                 "latest_revenue":
                     latest_revenue,
-
                 "previous_revenue":
                     previous_revenue,
-
                 "revenue_change":
                     revenue_change,
-
                 "revenue_change_percentage":
                     revenue_change_percentage,
-
                 "latest_orders":
                     latest_orders,
-
                 "previous_orders":
                     previous_orders,
-
                 "orders_change":
                     orders_change,
-
                 "latest_average_order_value":
                     latest_aov,
-
                 "previous_average_order_value":
                     previous_aov,
-
                 "average_order_value_change":
                     aov_change,
-
                 "order_effect":
                     order_effect,
-
                 "aov_effect":
                     aov_effect,
-
                 "combined_effect":
                     combined_effect,
             },
@@ -728,252 +826,16 @@ def answer_business_question(
             0
         )
 
-        latest_revenue = latest.get(
-            "total_revenue",
-            0
-        )
-
-        previous_revenue = previous.get(
-            "total_revenue",
-            0
-        )
-
-        latest_cost = latest.get(
-            "total_cost",
-            0
-        )
-
-        previous_cost = previous.get(
-            "total_cost",
-            0
-        )
-
-        latest_orders = latest.get(
-            "total_orders",
-            0
-        )
-
-        previous_orders = previous.get(
-            "total_orders",
-            0
-        )
-
-        latest_aov = latest.get(
-            "average_order_value",
-            0
-        )
-
-        previous_aov = previous.get(
-            "average_order_value",
-            0
-        )
-
-        latest_margin = (
-            (latest_profit / latest_revenue) * 100
-            if latest_revenue > 0
-            else 0
-        )
-
-        previous_margin = (
-            (previous_profit / previous_revenue) * 100
-            if previous_revenue > 0
-            else 0
-        )
-
-        # ==========================================
-        # CALCULATE CHANGES
-        # ==========================================
-
         profit_change = (
             latest_profit
             - previous_profit
         )
-
-        revenue_change = (
-            latest_revenue
-            - previous_revenue
-        )
-
-        cost_change = (
-            latest_cost
-            - previous_cost
-        )
-
-        orders_change = (
-            latest_orders
-            - previous_orders
-        )
-
-        aov_change = (
-            latest_aov
-            - previous_aov
-        )
-
-        margin_change = (
-            latest_margin
-            - previous_margin
-        )
-
-        # ==========================================
-        # REVENUE DRIVER CALCULATION
-        # ==========================================
-
-        order_effect = (
-            (latest_orders - previous_orders)
-            * previous_aov
-        )
-
-        aov_effect = (
-            previous_orders
-            * (latest_aov - previous_aov)
-        )
-
-        combined_effect = (
-            (latest_orders - previous_orders)
-            * (latest_aov - previous_aov)
-        )
-
-        # ==========================================
-        # PROFIT DRIVER CALCULATION
-        # ==========================================
-
-        revenue_effect_on_profit = (
-            revenue_change
-        )
-
-        cost_effect_on_profit = (
-            -cost_change
-        )
-
-        net_profit_driver_effect = (
-            revenue_effect_on_profit
-            + cost_effect_on_profit
-        )
-
-        # ==========================================
-        # PRODUCT PROFIT CONTRIBUTION
-        # ==========================================
-
-        product_profit_contributions = []
-
-        if products:
-
-            for product in products:
-
-                product_profit = product.get(
-                    "total_profit",
-                    0
-                )
-
-                product_revenue = product.get(
-                    "total_revenue",
-                    0
-                )
-
-                product_units = product.get(
-                    "units_sold",
-                    0
-                )
-
-                product_margin = product.get(
-                    "profit_margin_percentage",
-                    0
-                )
-
-                product_profit_contributions.append({
-                    "product_name":
-                        product.get(
-                            "product_name"
-                        ),
-
-                    "total_profit":
-                        product_profit,
-
-                    "total_revenue":
-                        product_revenue,
-
-                    "units_sold":
-                        product_units,
-
-                    "profit_margin_percentage":
-                        product_margin,
-                })
-
-            product_profit_contributions.sort(
-                key=lambda product:
-                    product.get(
-                        "total_profit",
-                        0
-                    ),
-                reverse=True
-            )
-
-        # ==========================================
-        # TOP PRODUCT PROFIT CONTRIBUTOR
-        # ==========================================
-
-        top_product_profit_contributor = None
-
-        if product_profit_contributions:
-
-            top_product_profit_contributor = (
-                product_profit_contributions[0]
-            )
-
-        # ==========================================
-        # PRODUCT PROFIT SHARE
-        # ==========================================
-
-        total_product_profit = sum(
-            product.get(
-                "total_profit",
-                0
-            )
-            for product in product_profit_contributions
-        )
-
-        if (
-            top_product_profit_contributor
-            and total_product_profit != 0
-        ):
-
-            top_product_profit_share = (
-                top_product_profit_contributor.get(
-                    "total_profit",
-                    0
-                )
-                / total_product_profit
-            ) * 100
-
-        else:
-
-            top_product_profit_share = 0
-
-        # ==========================================
-        # PERCENTAGE CHANGES
-        # ==========================================
 
         profit_change_percentage = (
             (profit_change / previous_profit) * 100
             if previous_profit != 0
             else 0
         )
-
-        revenue_change_percentage = (
-            (revenue_change / previous_revenue) * 100
-            if previous_revenue != 0
-            else 0
-        )
-
-        cost_change_percentage = (
-            (cost_change / previous_cost) * 100
-            if previous_cost != 0
-            else 0
-        )
-
-        # ==========================================
-        # PROFIT TREND DESCRIPTION
-        # ==========================================
 
         if profit_change > 0:
 
@@ -984,7 +846,7 @@ def answer_business_question(
                 f"rising from "
                 f"{previous_profit:.2f} "
                 f"to "
-                f"{latest_profit:.2f}. "
+                f"{latest_profit:.2f}."
             )
 
         elif profit_change < 0:
@@ -996,425 +858,19 @@ def answer_business_question(
                 f"falling from "
                 f"{previous_profit:.2f} "
                 f"to "
-                f"{latest_profit:.2f}. "
+                f"{latest_profit:.2f}."
             )
 
         else:
 
             trend_description = (
                 "Profit remained unchanged between "
-                "the latest two snapshots. "
-            )
-
-        # ==========================================
-        # REVENUE DRIVER
-        # ==========================================
-
-        if revenue_change > 0:
-
-            if (
-                orders_change > 0
-                and aov_change > 0
-            ):
-
-                revenue_driver = (
-                    "Revenue growth was supported by "
-                    "both more orders and a higher "
-                    "average order value."
-                )
-
-            elif orders_change > 0:
-
-                revenue_driver = (
-                    "Revenue growth was primarily "
-                    "supported by an increase in orders."
-                )
-
-            elif aov_change > 0:
-
-                revenue_driver = (
-                    "Revenue growth was primarily "
-                    "supported by a higher average "
-                    "order value."
-                )
-
-            else:
-
-                revenue_driver = (
-                    "Revenue increased, but the available "
-                    "data does not show a clear order or "
-                    "average-order-value driver."
-                )
-
-        elif revenue_change < 0:
-
-            if (
-                orders_change < 0
-                and aov_change < 0
-            ):
-
-                revenue_driver = (
-                    "Revenue declined alongside both "
-                    "fewer orders and a lower average "
-                    "order value."
-                )
-
-            elif orders_change < 0:
-
-                revenue_driver = (
-                    "Revenue declined mainly alongside "
-                    "a decrease in orders."
-                )
-
-            elif aov_change < 0:
-
-                revenue_driver = (
-                    "Revenue declined mainly alongside "
-                    "a lower average order value."
-                )
-
-            else:
-
-                revenue_driver = (
-                    "Revenue declined, but the available "
-                    "data does not show a clear order or "
-                    "average-order-value driver."
-                )
-
-        else:
-
-            revenue_driver = (
-                "Revenue remained unchanged."
-            )
-
-        # ==========================================
-        # REVENUE DRIVER DETAIL
-        # ==========================================
-
-        if revenue_change != 0:
-
-            revenue_driver_detail = (
-                f"The estimated revenue effect from "
-                f"the change in order volume was "
-                f"{order_effect:.2f}. "
-                f"The estimated effect from the change "
-                f"in average order value was "
-                f"{aov_effect:.2f}. "
-                f"The combined interaction effect was "
-                f"{combined_effect:.2f}."
-            )
-
-        else:
-
-            revenue_driver_detail = (
-                "There was no net revenue change to "
-                "attribute between the latest two snapshots."
-            )
-
-        # ==========================================
-        # PROFIT DRIVER
-        # ==========================================
-
-        if profit_change > 0:
-
-            if (
-                revenue_change > 0
-                and cost_change >= 0
-                and revenue_change > cost_change
-            ):
-
-                profit_driver = (
-                    "Profit growth was supported by "
-                    "revenue increasing faster than costs."
-                )
-
-            elif (
-                revenue_change > 0
-                and cost_change < 0
-            ):
-
-                profit_driver = (
-                    "Profit growth was supported by "
-                    "higher revenue combined with lower costs."
-                )
-
-            elif (
-                cost_change < 0
-                and revenue_change <= 0
-            ):
-
-                profit_driver = (
-                    "Profit growth was supported by "
-                    "lower costs."
-                )
-
-            else:
-
-                profit_driver = (
-                    "Profit increased, but the available "
-                    "data does not identify one clear "
-                    "single driver."
-                )
-
-        elif profit_change < 0:
-
-            if (
-                cost_change > 0
-                and revenue_change >= 0
-                and cost_change > revenue_change
-            ):
-
-                profit_driver = (
-                    "Profit was pressured because costs "
-                    "increased faster than revenue."
-                )
-
-            elif revenue_change < 0:
-
-                profit_driver = (
-                    "Profit was pressured by lower revenue."
-                )
-
-            else:
-
-                profit_driver = (
-                    "Profit decreased, but the available "
-                    "data does not identify one clear "
-                    "single driver."
-                )
-
-        else:
-
-            profit_driver = (
-                "There was no net change in profit."
-            )
-
-        # ==========================================
-        # PRODUCT PROFIT EXPLANATION
-        # ==========================================
-
-        product_profit_explanation = ""
-
-        if top_product_profit_contributor:
-
-            top_product_name = (
-                top_product_profit_contributor.get(
-                    "product_name"
-                )
-            )
-
-            top_product_profit = (
-                top_product_profit_contributor.get(
-                    "total_profit",
-                    0
-                )
-            )
-
-            product_profit_explanation = (
-                f"At the product level, "
-                f"{top_product_name} is currently "
-                f"the largest contributor to total "
-                f"product profit, generating "
-                f"{top_product_profit:.2f}. "
-                f"It represents approximately "
-                f"{top_product_profit_share:.2f}% "
-                f"of total product-level profit."
-            )
-
-        # ==========================================
-        # MARGIN ANALYSIS
-        # ==========================================
-
-        if margin_change > 0:
-
-            margin_explanation = (
-                f"Profit margin improved from "
-                f"{previous_margin:.2f}% to "
-                f"{latest_margin:.2f}%."
-            )
-
-        elif margin_change < 0:
-
-            margin_explanation = (
-                f"Profit margin decreased from "
-                f"{previous_margin:.2f}% to "
-                f"{latest_margin:.2f}%."
-            )
-
-        else:
-
-            margin_explanation = (
-                "Profit margin remained unchanged."
-            )
-
-        # ==========================================
-        # ORDER ANALYSIS
-        # ==========================================
-
-        if orders_change > 0:
-
-            order_explanation = (
-                f"Orders increased from "
-                f"{previous_orders} to "
-                f"{latest_orders}."
-            )
-
-        elif orders_change < 0:
-
-            order_explanation = (
-                f"Orders decreased from "
-                f"{previous_orders} to "
-                f"{latest_orders}."
-            )
-
-        else:
-
-            order_explanation = (
-                "The number of orders remained unchanged."
-            )
-
-        # ==========================================
-        # AOV ANALYSIS
-        # ==========================================
-
-        if aov_change > 0:
-
-            aov_explanation = (
-                f"Average order value increased from "
-                f"{previous_aov:.2f} to "
-                f"{latest_aov:.2f}."
-            )
-
-        elif aov_change < 0:
-
-            aov_explanation = (
-                f"Average order value decreased from "
-                f"{previous_aov:.2f} to "
-                f"{latest_aov:.2f}."
-            )
-
-        else:
-
-            aov_explanation = (
-                "Average order value remained unchanged."
-            )
-
-        # ==========================================
-        # MULTI-PERIOD SIGNAL
-        # ==========================================
-
-        multi_period_explanation = ""
-
-        overall_profit_change = 0
-        overall_revenue_change = 0
-        overall_cost_change = 0
-
-        if len(historical_snapshots) >= 3:
-
-            first_snapshot = historical_snapshots[-1]
-
-            first_profit = first_snapshot.get(
-                "total_profit",
-                0
-            )
-
-            first_revenue = first_snapshot.get(
-                "total_revenue",
-                0
-            )
-
-            first_cost = first_snapshot.get(
-                "total_cost",
-                0
-            )
-
-            if first_profit != 0:
-
-                overall_profit_change = (
-                    (
-                        latest_profit
-                        - first_profit
-                    )
-                    / first_profit
-                ) * 100
-
-                if overall_profit_change > 0:
-
-                    multi_period_explanation = (
-                        f"Across the available history, "
-                        f"profit is up "
-                        f"{overall_profit_change:.2f}% "
-                        f"from the earliest snapshot."
-                    )
-
-                elif overall_profit_change < 0:
-
-                    multi_period_explanation = (
-                        f"Across the available history, "
-                        f"profit is down "
-                        f"{abs(overall_profit_change):.2f}% "
-                        f"from the earliest snapshot."
-                    )
-
-            if first_revenue != 0:
-
-                overall_revenue_change = (
-                    (
-                        latest_revenue
-                        - first_revenue
-                    )
-                    / first_revenue
-                ) * 100
-
-            if first_cost != 0:
-
-                overall_cost_change = (
-                    (
-                        latest_cost
-                        - first_cost
-                    )
-                    / first_cost
-                ) * 100
-
-        # ==========================================
-        # FINAL BUSINESS EXPLANATION
-        # ==========================================
-
-        final_answer = (
-            trend_description
-            + revenue_driver
-            + " "
-            + revenue_driver_detail
-            + " "
-            + profit_driver
-        )
-
-        if product_profit_explanation:
-
-            final_answer += (
-                " "
-                + product_profit_explanation
-            )
-
-        final_answer += (
-            " "
-            + margin_explanation
-            + " "
-            + order_explanation
-            + " "
-            + aov_explanation
-        )
-
-        if multi_period_explanation:
-
-            final_answer += (
-                " "
-                + multi_period_explanation
+                "the latest two snapshots."
             )
 
         return {
             "intent": intent,
-            "answer": final_answer,
+            "answer": trend_description,
             "evidence": {
                 "latest_profit":
                     latest_profit,
@@ -1424,90 +880,11 @@ def answer_business_question(
                     profit_change,
                 "profit_change_percentage":
                     profit_change_percentage,
-
-                "latest_revenue":
-                    latest_revenue,
-                "previous_revenue":
-                    previous_revenue,
-                "revenue_change":
-                    revenue_change,
-                "revenue_change_percentage":
-                    revenue_change_percentage,
-
-                "latest_cost":
-                    latest_cost,
-                "previous_cost":
-                    previous_cost,
-                "cost_change":
-                    cost_change,
-                "cost_change_percentage":
-                    cost_change_percentage,
-
-                "latest_orders":
-                    latest_orders,
-                "previous_orders":
-                    previous_orders,
-                "orders_change":
-                    orders_change,
-
-                "latest_average_order_value":
-                    latest_aov,
-                "previous_average_order_value":
-                    previous_aov,
-                "average_order_value_change":
-                    aov_change,
-
-                "latest_profit_margin":
-                    latest_margin,
-                "previous_profit_margin":
-                    previous_margin,
-                "profit_margin_change":
-                    margin_change,
-
-                "order_effect":
-                    order_effect,
-                "aov_effect":
-                    aov_effect,
-                "combined_effect":
-                    combined_effect,
-
-                "revenue_effect_on_profit":
-                    revenue_effect_on_profit,
-
-                "cost_effect_on_profit":
-                    cost_effect_on_profit,
-
-                "net_profit_driver_effect":
-                    net_profit_driver_effect,
-
-                "product_profit_contributions":
-                    product_profit_contributions,
-
-                "top_product_profit_contributor":
-                    top_product_profit_contributor,
-
-                "total_product_profit":
-                    total_product_profit,
-
-                "top_product_profit_share_percentage":
-                    top_product_profit_share,
-
-                "historical_snapshot_count":
-                    len(historical_snapshots),
-
-                "overall_profit_change_percentage":
-                    overall_profit_change,
-
-                "overall_revenue_change_percentage":
-                    overall_revenue_change,
-
-                "overall_cost_change_percentage":
-                    overall_cost_change,
             },
         }
 
     # ==========================================
-    # MULTI-FACTOR PROFIT GROWTH + PRODUCTS
+    # PROFIT GROWTH PRODUCT ANALYSIS
     # ==========================================
 
     if intent == "profit_growth_product_analysis":
@@ -1548,69 +925,9 @@ def answer_business_question(
             0
         )
 
-        latest_revenue = latest.get(
-            "total_revenue",
-            0
-        )
-
-        previous_revenue = previous.get(
-            "total_revenue",
-            0
-        )
-
-        latest_cost = latest.get(
-            "total_cost",
-            0
-        )
-
-        previous_cost = previous.get(
-            "total_cost",
-            0
-        )
-
-        latest_orders = latest.get(
-            "total_orders",
-            0
-        )
-
-        previous_orders = previous.get(
-            "total_orders",
-            0
-        )
-
-        latest_aov = latest.get(
-            "average_order_value",
-            0
-        )
-
-        previous_aov = previous.get(
-            "average_order_value",
-            0
-        )
-
         profit_change = (
             latest_profit
             - previous_profit
-        )
-
-        revenue_change = (
-            latest_revenue
-            - previous_revenue
-        )
-
-        cost_change = (
-            latest_cost
-            - previous_cost
-        )
-
-        orders_change = (
-            latest_orders
-            - previous_orders
-        )
-
-        aov_change = (
-            latest_aov
-            - previous_aov
         )
 
         profit_change_percentage = (
@@ -1619,267 +936,27 @@ def answer_business_question(
             else 0
         )
 
-        revenue_change_percentage = (
-            (revenue_change / previous_revenue) * 100
-            if previous_revenue != 0
-            else 0
-        )
-
-        cost_change_percentage = (
-            (cost_change / previous_cost) * 100
-            if previous_cost != 0
-            else 0
-        )
-
-        # ==========================================
-        # REVENUE DECOMPOSITION
-        # ==========================================
-
-        order_effect = (
-            orders_change
-            * previous_aov
-        )
-
-        aov_effect = (
-            previous_orders
-            * aov_change
-        )
-
-        combined_effect = (
-            orders_change
-            * aov_change
-        )
-
-        # ==========================================
-        # PROFIT DECOMPOSITION
-        # ==========================================
-
-        revenue_effect_on_profit = revenue_change
-
-        cost_effect_on_profit = -cost_change
-
-        net_profit_driver_effect = (
-            revenue_effect_on_profit
-            + cost_effect_on_profit
-        )
-
-        # ==========================================
-        # PRODUCT CONTRIBUTIONS
-        # ==========================================
-
-        product_profit_contributions = []
-
-        for product in products:
-
-            product_profit_contributions.append({
-                "product_name":
-                    product.get(
-                        "product_name"
-                    ),
-                "total_profit":
-                    product.get(
-                        "total_profit",
-                        0
-                    ),
-                "total_revenue":
-                    product.get(
-                        "total_revenue",
-                        0
-                    ),
-                "units_sold":
-                    product.get(
-                        "units_sold",
-                        0
-                    ),
-                "profit_margin_percentage":
-                    product.get(
-                        "profit_margin_percentage",
-                        0
-                    ),
-            })
-
-        product_profit_contributions.sort(
-            key=lambda product:
-                product.get(
-                    "total_profit",
-                    0
-                ),
-            reverse=True
-        )
-
-        top_product = (
-            product_profit_contributions[0]
-            if product_profit_contributions
-            else None
-        )
-
-        total_product_profit = sum(
-            product.get(
+        top_product = max(
+            products,
+            key=lambda product: product.get(
                 "total_profit",
                 0
             )
-            for product in product_profit_contributions
-        )
-
-        top_product_profit_share = (
-            (
-                top_product.get(
-                    "total_profit",
-                    0
-                )
-                / total_product_profit
-            ) * 100
-            if top_product
-            and total_product_profit != 0
-            else 0
-        )
-
-        # ==========================================
-        # GROWTH DESCRIPTION
-        # ==========================================
-
-        if profit_change > 0:
-
-            growth_description = (
-                f"Profit increased by "
-                f"{profit_change_percentage:.2f}% "
-                f"from {previous_profit:.2f} "
-                f"to {latest_profit:.2f}."
-            )
-
-        elif profit_change < 0:
-
-            growth_description = (
-                f"Profit decreased by "
-                f"{abs(profit_change_percentage):.2f}% "
-                f"from {previous_profit:.2f} "
-                f"to {latest_profit:.2f}."
-            )
-
-        else:
-
-            growth_description = (
-                "Profit remained unchanged between "
-                "the latest two snapshots."
-            )
-
-        # ==========================================
-        # REVENUE DRIVER
-        # ==========================================
-
-        if orders_change > 0 and aov_change < 0:
-
-            revenue_driver = (
-                f"Revenue increased by "
-                f"{revenue_change:.2f}, primarily because "
-                f"order volume increased by "
-                f"{orders_change}, while average order "
-                f"value decreased by "
-                f"{abs(aov_change):.2f}."
-            )
-
-        elif orders_change > 0 and aov_change > 0:
-
-            revenue_driver = (
-                f"Revenue increased by "
-                f"{revenue_change:.2f}, supported by both "
-                f"higher order volume and higher average "
-                f"order value."
-            )
-
-        elif orders_change < 0 and aov_change > 0:
-
-            revenue_driver = (
-                f"Revenue changed by "
-                f"{revenue_change:.2f}, with fewer orders "
-                f"partly offset by a higher average "
-                f"order value."
-            )
-
-        else:
-
-            revenue_driver = (
-                f"Revenue changed by "
-                f"{revenue_change:.2f} between the latest "
-                f"two snapshots."
-            )
-
-        # ==========================================
-        # COST / PROFIT DRIVER
-        # ==========================================
-
-        if (
-            revenue_change > 0
-            and revenue_change > cost_change
-        ):
-
-            profit_driver = (
-                f"Revenue increased by "
-                f"{revenue_change:.2f}, while costs "
-                f"increased by "
-                f"{cost_change:.2f}. "
-                f"The calculated net profit change "
-                f"was {net_profit_driver_effect:.2f}."
-            )
-
-        elif cost_change < 0:
-
-            profit_driver = (
-                f"Costs decreased by "
-                f"{abs(cost_change):.2f}, supporting "
-                f"the change in profit."
-            )
-
-        else:
-
-            profit_driver = (
-                "The available revenue and cost data "
-                "does not identify a single product-level "
-                "cause of the profit change."
-            )
-
-        # ==========================================
-        # PRODUCT EXPLANATION
-        # ==========================================
-
-        if top_product:
-
-            product_explanation = (
-                f"At the product level, "
-                f"{top_product.get('product_name')} "
-                f"currently contributes the most total "
-                f"product profit at "
-                f"{top_product.get('total_profit', 0):.2f}. "
-                f"This represents approximately "
-                f"{top_product_profit_share:.2f}% "
-                f"of total product-level profit."
-            )
-
-        else:
-
-            product_explanation = (
-                "There is not enough product-level "
-                "information to identify the leading "
-                "profit contributor."
-            )
-
-        # ==========================================
-        # FINAL ANSWER
-        # ==========================================
-
-        final_answer = (
-            growth_description
-            + " "
-            + revenue_driver
-            + " "
-            + profit_driver
-            + " "
-            + product_explanation
         )
 
         return {
             "intent": intent,
-            "answer": final_answer,
+            "answer": (
+                f"Profit changed by "
+                f"{profit_change:.2f}, from "
+                f"{previous_profit:.2f} to "
+                f"{latest_profit:.2f}. "
+                f"{top_product.get('product_name')} "
+                f"is currently the largest product-level "
+                f"profit contributor, generating "
+                f"{top_product.get('total_profit', 0):.2f} "
+                f"in profit."
+            ),
             "evidence": {
                 "latest_profit":
                     latest_profit,
@@ -1889,69 +966,8 @@ def answer_business_question(
                     profit_change,
                 "profit_change_percentage":
                     profit_change_percentage,
-
-                "latest_revenue":
-                    latest_revenue,
-                "previous_revenue":
-                    previous_revenue,
-                "revenue_change":
-                    revenue_change,
-                "revenue_change_percentage":
-                    revenue_change_percentage,
-
-                "latest_cost":
-                    latest_cost,
-                "previous_cost":
-                    previous_cost,
-                "cost_change":
-                    cost_change,
-                "cost_change_percentage":
-                    cost_change_percentage,
-
-                "latest_orders":
-                    latest_orders,
-                "previous_orders":
-                    previous_orders,
-                "orders_change":
-                    orders_change,
-
-                "latest_average_order_value":
-                    latest_aov,
-                "previous_average_order_value":
-                    previous_aov,
-                "average_order_value_change":
-                    aov_change,
-
-                "order_effect":
-                    order_effect,
-                "aov_effect":
-                    aov_effect,
-                "combined_effect":
-                    combined_effect,
-
-                "revenue_effect_on_profit":
-                    revenue_effect_on_profit,
-
-                "cost_effect_on_profit":
-                    cost_effect_on_profit,
-
-                "net_profit_driver_effect":
-                    net_profit_driver_effect,
-
-                "product_profit_contributions":
-                    product_profit_contributions,
-
-                "top_product_profit_contributor":
+                "top_product":
                     top_product,
-
-                "total_product_profit":
-                    total_product_profit,
-
-                "top_product_profit_share_percentage":
-                    top_product_profit_share,
-
-                "historical_snapshot_count":
-                    len(historical_snapshots),
             },
         }
 

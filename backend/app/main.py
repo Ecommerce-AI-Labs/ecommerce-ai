@@ -24,7 +24,11 @@ from recommendation_engine import generate_business_recommendations
 from data_selector import select_relevant_data
 
 from integrations.shopify.ai_adapter import get_shopify_ai_data
-
+from integrations.shopify.sync import (
+    sync_products,
+    sync_orders,
+    sync_customers,
+)
 from datetime import datetime
 
 
@@ -1703,4 +1707,19 @@ def shopify_ai_ask(
         "understanding": understanding,
         "selected_data": selected_data,
         "answer": answer,
+    }
+@app.post("/shopify/sync")
+def shopify_sync(db: Session = Depends(get_db)):
+    products = sync_products(db)
+    orders = sync_orders(db)
+    customers = sync_customers(db)
+
+    return {
+        "status": "success",
+        "message": "Shopify data synced successfully",
+        "synced": {
+            "products": len(products),
+            "orders": len(orders),
+            "customers": len(customers),
+        },
     }
