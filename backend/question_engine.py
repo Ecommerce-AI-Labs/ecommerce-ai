@@ -1,3 +1,4 @@
+
 from typing import Any
 
 
@@ -66,8 +67,6 @@ def understand_question(
         "money",
         "earning",
         "earnings",
-        "makes the most",
-        "making the most",
     ]
 
     if (
@@ -85,12 +84,15 @@ def understand_question(
     # ==========================================
 
     revenue_words = [
-        "revenue",
-        "sales",
-        "selling",
-        "sold",
-        "turnover",
-    ]
+    "revenue",
+    "sales",
+    "selling",
+    "sells",
+    "sold",
+    "turnover",
+    "best selling",
+    "most popular",
+]
 
     if (
         any(word in question for word in product_words)
@@ -120,7 +122,6 @@ def understand_question(
 
     if any(word in question for word in inventory_words):
 
-        # Highest inventory
         if any(word in question for word in [
             "most",
             "highest",
@@ -137,7 +138,6 @@ def understand_question(
                 "confidence": 1.0,
             }
 
-        # Lowest inventory
         if any(word in question for word in [
             "least",
             "lowest",
@@ -161,6 +161,37 @@ def understand_question(
             "intent": "inventory",
             "category": "inventory",
             "direction": "default",
+            "confidence": 1.0,
+        }
+
+    # ==========================================
+    # REVENUE TREND
+    # ==========================================
+
+    trend_words = [
+        "change",
+        "changed",
+        "trend",
+        "growth",
+        "grew",
+        "growing",
+        "increased",
+        "increasing",
+        "decreased",
+        "decreasing",
+        "over time",
+        "recently",
+        "recent",
+        "historically",
+    ]
+
+    if (
+        "revenue" in question
+        and any(word in question for word in trend_words)
+    ):
+        return {
+            "intent": "revenue_trend",
+            "category": "trends",
             "confidence": 1.0,
         }
 
@@ -281,37 +312,6 @@ def understand_question(
     if any(word in question for word in profit_growth_words):
         return {
             "intent": "profit_trend",
-            "category": "trends",
-            "confidence": 1.0,
-        }
-
-    # ==========================================
-    # REVENUE TREND
-    # ==========================================
-
-    trend_words = [
-        "change",
-        "changed",
-        "trend",
-        "growth",
-        "grew",
-        "growing",
-        "increased",
-        "increasing",
-        "decreased",
-        "decreasing",
-        "over time",
-        "recently",
-        "recent",
-        "historically",
-    ]
-
-    if (
-        "revenue" in question
-        and any(word in question for word in trend_words)
-    ):
-        return {
-            "intent": "revenue_trend",
             "category": "trends",
             "confidence": 1.0,
         }
