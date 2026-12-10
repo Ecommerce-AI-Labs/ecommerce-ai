@@ -12,7 +12,6 @@ from sqlalchemy.orm import relationship
 from app.database import Base
 from datetime import datetime
 
-
 # =========================
 # Pydantic API Models
 # =========================
@@ -196,6 +195,26 @@ class StoreSnapshotDB(Base):
         nullable=False
     )
 
+    metric = Column(
+        String,
+        nullable=False
+    )
+
+    label = Column(
+        String,
+        nullable=False
+    )
+
+    magnitude = Column(
+        Float,
+        nullable=False
+    )
+
+    period = Column(
+        DateTime,
+        nullable=False
+    )
+
 
 # =========================
 # SHOPIFY PRODUCT MODEL
@@ -297,7 +316,9 @@ class ShopifyOrder(Base):
         JSON,
         nullable=True
     )
-    # =========================
+
+
+# =========================
 # SHOPIFY CUSTOMER MODEL
 # =========================
 
@@ -346,3 +367,39 @@ class ShopifyCustomer(Base):
         String,
         nullable=True
     )
+
+
+# =========================
+# AI-SPECIFIC MODELS
+# =========================
+
+class InsightDB(Base):
+    __tablename__ = "insights"
+
+    id = Column(Integer, primary_key=True, index=True)
+    question = Column(String, nullable=False)
+    answer = Column(String, nullable=False)
+    confidence_score = Column(Float, default=0.0)
+    timestamp = Column(DateTime, default=datetime.now)
+
+
+class RecommendationDB(Base):
+    __tablename__ = "recommendations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    action = Column(String, nullable=False)
+    impact = Column(Float, nullable=False)
+    priority = Column(Integer, nullable=False)
+    timestamp = Column(DateTime, default=datetime.now)
+
+
+class TrendAnalysisDB(Base):
+    __tablename__ = "trend_analysis"
+
+    id = Column(Integer, primary_key=True, index=True)
+    metric = Column(String, nullable=False)
+    label = Column(String, nullable=False)
+    magnitude = Column(Float, nullable=False)
+    period = Column(DateTime, nullable=False)
+    snapshot_id = Column(Integer, ForeignKey("store_snapshots.id"))
+    snapshot = relationship("StoreSnapshotDB")
