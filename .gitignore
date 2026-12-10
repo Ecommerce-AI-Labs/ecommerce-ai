@@ -31,3 +31,8 @@ htmlcov/
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Next.js generated files
+**/node_modules/
+**/.next/
+**/out/

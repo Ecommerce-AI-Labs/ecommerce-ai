@@ -1,4 +1,8 @@
+
+from datetime import datetime
+
 from pydantic import BaseModel
+
 from sqlalchemy import (
     Column,
     Integer,
@@ -7,13 +11,16 @@ from sqlalchemy import (
     ForeignKey,
     DateTime,
     JSON,
+    UniqueConstraint,
 )
+
 from sqlalchemy.orm import relationship
+
 from app.database import Base
-from datetime import datetime
+
 
 # =========================
-# Pydantic API Models
+# PYDANTIC API MODELS
 # =========================
 
 class Product(BaseModel):
@@ -48,7 +55,7 @@ class Customer(BaseModel):
 
 
 # =========================
-# PostgreSQL Database Models
+# POSTGRESQL DATABASE MODELS
 # =========================
 
 class ProductDB(Base):
@@ -223,15 +230,29 @@ class StoreSnapshotDB(Base):
 class ShopifyProduct(Base):
     __tablename__ = "shopify_products"
 
+    __table_args__ = (
+        UniqueConstraint(
+            "store_id",
+            "shopify_id",
+            name="uq_shopify_product_store_id",
+        ),
+    )
+
     id = Column(
         Integer,
         primary_key=True,
         index=True
     )
 
+    store_id = Column(
+        Integer,
+        ForeignKey("stores.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
     shopify_id = Column(
         String,
-        unique=True,
         nullable=False,
         index=True
     )
@@ -264,15 +285,29 @@ class ShopifyProduct(Base):
 class ShopifyOrder(Base):
     __tablename__ = "shopify_orders"
 
+    __table_args__ = (
+        UniqueConstraint(
+            "store_id",
+            "shopify_id",
+            name="uq_shopify_order_store_id",
+        ),
+    )
+
     id = Column(
         Integer,
         primary_key=True,
         index=True
     )
 
+    store_id = Column(
+        Integer,
+        ForeignKey("stores.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
     shopify_id = Column(
         String,
-        unique=True,
         nullable=False,
         index=True
     )
@@ -325,15 +360,29 @@ class ShopifyOrder(Base):
 class ShopifyCustomer(Base):
     __tablename__ = "shopify_customers"
 
+    __table_args__ = (
+        UniqueConstraint(
+            "store_id",
+            "shopify_id",
+            name="uq_shopify_customer_store_id",
+        ),
+    )
+
     id = Column(
         Integer,
         primary_key=True,
         index=True
     )
 
+    store_id = Column(
+        Integer,
+        ForeignKey("stores.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
     shopify_id = Column(
         String,
-        unique=True,
         nullable=False,
         index=True
     )
@@ -355,12 +404,14 @@ class ShopifyCustomer(Base):
 
     number_of_orders = Column(
         Integer,
-        nullable=False
+        nullable=False,
+        default=0
     )
 
     amount_spent = Column(
         Float,
-        nullable=False
+        nullable=False,
+        default=0.0
     )
 
     currency = Column(
@@ -401,5 +452,10 @@ class TrendAnalysisDB(Base):
     label = Column(String, nullable=False)
     magnitude = Column(Float, nullable=False)
     period = Column(DateTime, nullable=False)
-    snapshot_id = Column(Integer, ForeignKey("store_snapshots.id"))
+
+    snapshot_id = Column(
+        Integer,
+        ForeignKey("store_snapshots.id")
+    )
+
     snapshot = relationship("StoreSnapshotDB")
