@@ -1,0 +1,1 @@
+-- See app/saas_models.py for the SQLAlchemy SaaS schema. Create tables from the registered metadata after reviewing the existing Supabase schema. Do not run create_all as a production migration.
