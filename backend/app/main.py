@@ -41,6 +41,8 @@ from app.routers.integrations import router as integrations_router
 from app.routers.billing import router as billing_router
 from app.routers.ai import router as ai_router
 from app.routers.sync import router as sync_router
+from app.routers.auth import router as auth_router
+from app.routers.oauth import router as oauth_router
 
 
 # ==========================================
