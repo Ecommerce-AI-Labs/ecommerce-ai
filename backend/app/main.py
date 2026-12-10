@@ -31,6 +31,19 @@ from integrations.shopify.sync import (
 )
 from datetime import datetime
 
+# Import SaaS models before create_all so their tables are registered.
+from app import saas_models as _saas_models
+from app.routers.businesses import router as businesses_router
+from app.routers.notifications import router as notifications_router
+from app.routers.reports import router as reports_router
+from app.routers.forecasting import router as forecasting_router
+from app.routers.integrations import router as integrations_router
+from app.routers.billing import router as billing_router
+from app.routers.ai import router as ai_router
+from app.routers.sync import router as sync_router
+from app.routers.auth import router as auth_router
+from app.routers.oauth import router as oauth_router
+
 
 # ==========================================
 # DATABASE SETUP
