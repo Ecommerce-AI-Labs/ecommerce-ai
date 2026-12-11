@@ -247,7 +247,7 @@ class ShopifyProduct(Base):
     store_id = Column(
         Integer,
         ForeignKey("stores.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True
     )
 
@@ -302,7 +302,7 @@ class ShopifyOrder(Base):
     store_id = Column(
         Integer,
         ForeignKey("stores.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True
     )
 
@@ -377,7 +377,7 @@ class ShopifyCustomer(Base):
     store_id = Column(
         Integer,
         ForeignKey("stores.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True
     )
 
