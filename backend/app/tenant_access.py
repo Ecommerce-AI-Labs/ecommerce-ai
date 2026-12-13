@@ -1,59 +1,290 @@
-from fastapi import Depends, HTTPException
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.security import get_current_user
-from app.saas_models import BusinessMembershipDB, AgencyClientDB, StoreDB
+from app.saas_models import (
+    AgencyClientDB,
+    BusinessDB,
+    BusinessMembershipDB,
+    StoreDB,
+)
 
+
+# ============================================================
+# ROLES
+# ============================================================
+
+BUSINESS_ROLES = {
+    "owner",
+    "admin",
+    "manager",
+    "viewer",
+}
+
+AGENCY_ACCESS_LEVELS = {
+    "viewer",
+    "analyst",
+    "manager",
+}
+
+
+# ============================================================
+# BUSINESS PERMISSIONS
+# ============================================================
+
+ROLE_PERMISSIONS = {
+    "owner": {
+        "view_business",
+        "manage_business",
+        "manage_members",
+        "manage_admins",
+        "manage_stores",
+        "manage_integrations",
+        "view_reports",
+        "manage_billing",
+        "manage_agency_access",
+    },
+
+    "admin": {
+        "view_business",
+        "manage_business",
+        "manage_members",
+        "manage_stores",
+        "manage_integrations",
+        "view_reports",
+        "manage_agency_access",
+    },
+
+    "manager": {
+        "view_business",
+        "manage_stores",
+        "manage_integrations",
+        "view_reports",
+    },
+
+    "viewer": {
+        "view_business",
+        "view_reports",
+    },
+}
+
+
+# ============================================================
+# AGENCY PERMISSIONS
+# ============================================================
+
+AGENCY_PERMISSIONS = {
+    "manager": {
+        "view_business",
+        "view_reports",
+        "manage_stores",
+    },
+
+    "analyst": {
+        "view_business",
+        "view_reports",
+    },
+
+    "viewer": {
+        "view_business",
+    },
+}
+
+
+# ============================================================
+# DATABASE DEPENDENCY
+# ============================================================
 
 def get_db_session():
     db = SessionLocal()
+
     try:
         yield db
+
     finally:
         db.close()
 
 
+# ============================================================
+# BUSINESS LOOKUP
+# ============================================================
+
+def _get_active_business(
+    db: Session,
+    business_id: int,
+) -> BusinessDB:
+
+    business = (
+        db.query(BusinessDB)
+        .filter(
+            BusinessDB.id == business_id,
+            BusinessDB.is_active.is_(True),
+        )
+        .first()
+    )
+
+    if business is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Business not found or inactive",
+        )
+
+    return business
+
+
+# ============================================================
+# BUSINESS ACCESS
+# ============================================================
+
 def require_business_access(
     business_id: int,
-    user: dict = Depends(get_current_user),
+    user: dict[str, Any] = Depends(get_current_user),
     db: Session = Depends(get_db_session),
-) -> dict:
-    user_id = str(user["sub"])
+) -> dict[str, Any]:
+
+    user_id = str(user.get("sub") or "").strip()
+
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authenticated user ID is missing",
+        )
+
+    _get_active_business(
+        db=db,
+        business_id=business_id,
+    )
+
     membership = (
         db.query(BusinessMembershipDB)
-        .filter(
-            BusinessMembershipDB.business_id == business_id,
-            BusinessMembershipDB.user_id == user_id,
+        .filter_by(
+            business_id=business_id,
+            user_id=user_id,
         )
         .first()
     )
-    agency_access = (
+
+    if membership is not None:
+        if membership.role not in BUSINESS_ROLES:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Invalid business membership role",
+            )
+
+        return {
+            "business_id": business_id,
+            "user_id": user_id,
+            "role": membership.role,
+            "is_agency_access": False,
+            "membership_id": membership.id,
+        }
+
+    agency = (
         db.query(AgencyClientDB)
+        .filter_by(
+            business_id=business_id,
+            agency_user_id=user_id,
+        )
         .filter(
-            AgencyClientDB.business_id == business_id,
-            AgencyClientDB.agency_user_id == user_id,
-            AgencyClientDB.approved_at.isnot(None),
+            AgencyClientDB.approved_at.isnot(None)
         )
         .first()
     )
-    if not membership and not agency_access:
-        raise HTTPException(status_code=403, detail="You do not have access to this business")
+
+    if agency is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have access to this business",
+        )
+
+    if agency.access_level not in AGENCY_ACCESS_LEVELS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid agency access level",
+        )
+
     return {
         "business_id": business_id,
         "user_id": user_id,
-        "role": membership.role if membership else agency_access.access_level,
-        "is_agency_access": bool(agency_access and not membership),
+        "role": agency.access_level,
+        "is_agency_access": True,
+        "membership_id": None,
     }
 
 
+# ============================================================
+# PERMISSION CHECK
+# ============================================================
+
+def ensure_business_permission(
+    access: dict[str, Any],
+    permission: str,
+) -> dict[str, Any]:
+
+    if not isinstance(access, dict):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Business access could not be verified",
+        )
+
+    role = access.get("role")
+
+    if access.get("is_agency_access"):
+        permissions = AGENCY_PERMISSIONS.get(role, set())
+
+    else:
+        permissions = ROLE_PERMISSIONS.get(role, set())
+
+    if permission not in permissions:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to perform this action",
+        )
+
+    return access
+
+
+# ============================================================
+# STORE ACCESS
+# ============================================================
+
 def require_store_access(
     store_id: int,
-    user: dict = Depends(get_current_user),
+    user: dict[str, Any] = Depends(get_current_user),
     db: Session = Depends(get_db_session),
-) -> dict:
-    store = db.query(StoreDB).filter(StoreDB.id == store_id, StoreDB.is_active.is_(True)).first()
-    if not store:
-        raise HTTPException(status_code=404, detail="Store not found")
-    access = require_business_access(store.business_id, user, db)
-    return {**access, "store_id": store_id, "platform": store.platform}
+) -> dict[str, Any]:
+
+    store = (
+        db.query(StoreDB)
+        .filter(
+            StoreDB.id == store_id,
+            StoreDB.is_active.is_(True),
+        )
+        .first()
+    )
+
+    if store is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Store not found",
+        )
+
+    # A user must first have access to the business
+    # that owns the requested store.
+    access = require_business_access(
+        business_id=store.business_id,
+        user=user,
+        db=db,
+    )
+
+    return {
+        **access,
+        "store_id": store.id,
+        "platform": store.platform,
+        "business_id": store.business_id,
+    }

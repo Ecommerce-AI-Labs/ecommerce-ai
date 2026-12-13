@@ -1,392 +1,270 @@
 
+from __future__ import annotations
+
+import re
 from typing import Any
 
 
-# ==========================================
-# QUESTION UNDERSTANDING ENGINE
-# ==========================================
+def _normalize(question: str) -> str:
+    question = (question or "").lower().strip()
+    question = re.sub(r"[^a-z0-9\s'-]", " ", question)
+    return re.sub(r"\s+", " ", question)
 
-def understand_question(
-    question: str
+
+def _result(
+    intent: str,
+    category: str,
+    confidence: float = 1.0,
+    **extra: Any,
 ) -> dict[str, Any]:
+    return {
+        "intent": intent,
+        "category": category,
+        "confidence": confidence,
+        **extra,
+    }
 
-    question = question.lower().strip()
 
-    # ==========================================
-    # MULTI-FACTOR PROFIT GROWTH
-    # ==========================================
+def understand_question(question: str) -> dict[str, Any]:
+    """
+    Identify the business analytics intent behind a user's question.
 
-    profit_growth_words = [
-        "profit growth",
-        "profit growing",
-        "profits growing",
-        "profit increased",
-        "profits increased",
-        "profit increasing",
-        "profits increasing",
-        "profit change",
-        "profits change",
-        "profit changed",
-        "profits changed",
-        "what is driving my profit",
-        "what is driving my profits",
-        "what is causing my profit",
-        "what is causing my profits",
-        "why is my profit growing",
-        "why are my profits growing",
-        "why did my profit change",
-        "why did my profits change",
-    ]
+    The result is used by data_selector.py and query_engine.py.
+    """
 
-    product_words = [
-        "product",
-        "products",
-        "item",
-        "items",
-        "sku",
-    ]
+    text = _normalize(question)
 
-    if (
-        any(word in question for word in profit_growth_words)
-        and any(word in question for word in product_words)
+    if not text:
+        return _result("unknown", "unknown", 0.0)
+
+    words = set(text.split())
+
+    has_product = bool(
+        words.intersection({
+            "product", "products", "item", "items",
+            "sku", "skus",
+        })
+    )
+
+    has_customer = bool(
+        words.intersection({
+            "customer", "customers", "client", "clients",
+            "buyer", "buyers",
+        })
+    )
+
+    has_profit = bool(
+        words.intersection({
+            "profit", "profits", "profitable",
+            "profitability", "margin", "margins",
+            "earnings",
+        })
+    )
+
+    has_revenue = bool(
+        words.intersection({
+            "revenue", "sales", "selling", "sold",
+            "turnover",
+        })
+    )
+
+    # Product profitability and profit-growth questions.
+    if has_product and has_profit:
+        if any(term in text for term in (
+            "profit growth",
+            "profit growing",
+            "profits growing",
+            "profit increased",
+            "profits increased",
+            "profit increasing",
+            "profits increasing",
+            "what is driving",
+            "what drives",
+            "why did",
+            "why is",
+            "over time",
+            "changed",
+            "change",
+        )):
+            return _result(
+                "profit_growth_product_analysis",
+                "profitability",
+            )
+
+        return _result(
+            "product_profitability",
+            "products",
+        )
+
+    # Product revenue and sales.
+    if has_product and has_revenue:
+        return _result(
+            "product_revenue",
+            "products",
+        )
+
+    # Inventory and stock questions.
+    inventory_terms = {
+        "inventory", "stock", "restock", "restocking",
+        "reorder", "reordering", "soldout",
+    }
+
+    if words.intersection(inventory_terms) or (
+        "running out" in text
+        or "sold out" in text
+        or "low stock" in text
     ):
-        return {
-            "intent": "profit_growth_product_analysis",
-            "category": "profitability",
-            "confidence": 1.0,
+        highest_terms = {
+            "most", "highest", "largest", "maximum",
+            "max", "fullest",
         }
 
-    # ==========================================
-    # PRODUCT PROFITABILITY
-    # ==========================================
-
-    profit_words = [
-        "profit",
-        "profitable",
-        "profitability",
-        "money",
-        "earning",
-        "earnings",
-    ]
-
-    if (
-        any(word in question for word in product_words)
-        and any(word in question for word in profit_words)
-    ):
-        return {
-            "intent": "product_profitability",
-            "category": "products",
-            "confidence": 1.0,
+        lowest_terms = {
+            "least", "lowest", "smallest", "minimum",
+            "min", "low", "fewest",
         }
 
-    # ==========================================
-    # PRODUCT REVENUE
-    # ==========================================
+        direction = "default"
 
-    revenue_words = [
-    "revenue",
-    "sales",
-    "selling",
-    "sells",
-    "sold",
-    "turnover",
-    "best selling",
-    "most popular",
-]
+        if words.intersection(highest_terms):
+            direction = "highest"
+        elif words.intersection(lowest_terms) or any(
+            phrase in text
+            for phrase in (
+                "running out",
+                "sold out",
+                "low stock",
+                "need to restock",
+                "needs restocking",
+            )
+        ):
+            direction = "lowest"
 
-    if (
-        any(word in question for word in product_words)
-        and any(word in question for word in revenue_words)
-    ):
-        return {
-            "intent": "product_revenue",
-            "category": "products",
-            "confidence": 1.0,
-        }
+        return _result(
+            "inventory",
+            "inventory",
+            direction=direction,
+        )
 
-    # ==========================================
-    # INVENTORY
-    # ==========================================
-
-    inventory_words = [
-        "inventory",
-        "stock",
-        "restock",
-        "restocking",
-        "reorder",
-        "reordering",
-        "running out",
-        "low stock",
-        "sold out",
-    ]
-
-    if any(word in question for word in inventory_words):
-
-        if any(word in question for word in [
-            "most",
-            "highest",
-            "largest",
-            "maximum",
-            "max",
-            "most inventory",
-            "most stock",
-        ]):
-            return {
-                "intent": "inventory",
-                "category": "inventory",
-                "direction": "highest",
-                "confidence": 1.0,
-            }
-
-        if any(word in question for word in [
-            "least",
-            "lowest",
-            "smallest",
-            "minimum",
-            "min",
-            "least inventory",
-            "least stock",
-            "low stock",
-            "running out",
-            "sold out",
-        ]):
-            return {
-                "intent": "inventory",
-                "category": "inventory",
-                "direction": "lowest",
-                "confidence": 1.0,
-            }
-
-        return {
-            "intent": "inventory",
-            "category": "inventory",
-            "direction": "default",
-            "confidence": 1.0,
-        }
-
-    # ==========================================
-    # REVENUE TREND
-    # ==========================================
-
-    trend_words = [
-        "change",
-        "changed",
-        "trend",
-        "growth",
-        "grew",
-        "growing",
-        "increased",
-        "increasing",
-        "decreased",
-        "decreasing",
-        "over time",
-        "recently",
-        "recent",
+    # Revenue trends.
+    trend_terms = {
+        "change", "changed", "trend", "growth", "grew",
+        "growing", "increased", "increasing",
+        "decreased", "decreasing", "recently",
         "historically",
-    ]
+    }
 
-    if (
-        "revenue" in question
-        and any(word in question for word in trend_words)
+    if has_revenue and (
+        words.intersection(trend_terms)
+        or "over time" in text
     ):
-        return {
-            "intent": "revenue_trend",
-            "category": "trends",
-            "confidence": 1.0,
-        }
+        return _result("revenue_trend", "trends")
 
-    # ==========================================
-    # STORE REVENUE
-    # ==========================================
+    # Profit trends.
+    profit_trend_terms = {
+        "change", "changed", "trend", "growth", "grew",
+        "growing", "increased", "increasing",
+        "decreased", "decreasing", "recently",
+        "historically",
+    }
 
-    store_revenue_words = [
+    if has_profit and (
+        words.intersection(profit_trend_terms)
+        or "over time" in text
+    ):
+        return _result("profit_trend", "trends")
+
+    # Store revenue.
+    store_revenue_phrases = (
         "how much revenue",
         "total revenue",
-        "our revenue",
-        "we generate",
-        "we generated",
-        "revenue did we",
-        "sales did we",
+        "store revenue",
+        "total sales",
         "how much did we make",
         "how much money did we make",
-        "total sales",
-        "store revenue",
-    ]
+        "revenue did we",
+        "sales did we",
+        "revenue generated",
+    )
 
-    if (
-        any(word in question for word in store_revenue_words)
-        or (
-            "revenue" in question
-            and not any(word in question for word in product_words)
-        )
+    if has_revenue and not has_product and not has_customer:
+        return _result("store_revenue", "store")
+
+    if any(phrase in text for phrase in store_revenue_phrases):
+        return _result("store_revenue", "store")
+
+    # Customer count.
+    count_terms = {
+        "many", "number", "count", "total",
+    }
+
+    if has_customer and (
+        words.intersection(count_terms)
+        or "do we have" in text
+        or "how many" in text
     ):
-        return {
-            "intent": "store_revenue",
-            "category": "store",
-            "confidence": 1.0,
-        }
+        return _result("customer_count", "customers")
 
-    # ==========================================
-    # CUSTOMER COUNT
-    # ==========================================
-
-    customer_words = [
-        "customer",
-        "customers",
-        "client",
-        "clients",
-        "buyer",
-        "buyers",
-    ]
-
-    customer_count_words = [
-        "how many",
-        "number of",
-        "count",
-        "total",
-        "do we have",
-        "have",
-    ]
-
-    if (
-        any(word in question for word in customer_words)
-        and any(word in question for word in customer_count_words)
-    ):
-        return {
-            "intent": "customer_count",
-            "category": "customers",
-            "confidence": 1.0,
-        }
-
-    # ==========================================
-    # AVERAGE ORDER VALUE
-    # ==========================================
-
-    aov_words = [
+    # Average order value.
+    aov_phrases = (
         "average order value",
         "average order",
-        "aov",
         "average purchase value",
         "average basket value",
         "average transaction value",
-    ]
+    )
 
-    if any(word in question for word in aov_words):
-        return {
-            "intent": "average_order_value",
-            "category": "store",
-            "confidence": 1.0,
-        }
-
-    # ==========================================
-    # CUSTOMER VALUE
-    # ==========================================
-
-    customer_value_words = [
-        "valuable",
-        "value",
-        "spend",
-        "spent",
-        "revenue",
-        "profit",
-        "profitable",
-        "worth",
-        "best customer",
-        "top customer",
-    ]
-
-    if (
-        any(word in question for word in customer_words)
-        and any(word in question for word in customer_value_words)
+    if "aov" in words or any(
+        phrase in text for phrase in aov_phrases
     ):
-        return {
-            "intent": "customer_value",
-            "category": "customers",
-            "confidence": 1.0,
-        }
+        return _result("average_order_value", "store")
 
-    # ==========================================
-    # PROFIT TREND
-    # ==========================================
-
-    if any(word in question for word in profit_growth_words):
-        return {
-            "intent": "profit_trend",
-            "category": "trends",
-            "confidence": 1.0,
-        }
-
-    # ==========================================
-    # STORE PROFITABILITY
-    # ==========================================
-
-    store_words = [
-        "store",
-        "business",
-        "company",
-        "shop",
-    ]
-
-    if (
-        any(word in question for word in store_words)
-        and any(word in question for word in [
-            "profit",
-            "profitable",
-            "profitability",
-            "margin",
-        ])
-    ):
-        return {
-            "intent": "store_profitability",
-            "category": "profitability",
-            "confidence": 1.0,
-        }
-
-    # ==========================================
-    # GENERAL PROFITABILITY
-    # ==========================================
-
-    if any(word in question for word in [
-        "profit margin",
-        "profitability",
-        "how profitable",
-    ]):
-        return {
-            "intent": "store_profitability",
-            "category": "profitability",
-            "confidence": 0.9,
-        }
-
-    # ==========================================
-    # STORE PERFORMANCE
-    # ==========================================
-
-    performance_words = [
-        "performing",
-        "performance",
-        "doing",
-        "health",
-        "healthy",
-        "overall",
-        "summary",
-    ]
-
-    if (
-        any(word in question for word in store_words)
-        or any(word in question for word in performance_words)
-    ):
-        return {
-            "intent": "store_performance",
-            "category": "store",
-            "confidence": 0.8,
-        }
-
-    # ==========================================
-    # UNKNOWN
-    # ==========================================
-
-    return {
-        "intent": "unknown",
-        "category": "unknown",
-        "confidence": 0.0,
+    # Customer value.
+    customer_value_terms = {
+        "valuable", "value", "spend", "spent",
+        "revenue", "profit", "profitable",
+        "worth", "top", "best",
     }
+
+    if has_customer and (
+        words.intersection(customer_value_terms)
+        or "best customer" in text
+        or "top customer" in text
+    ):
+        return _result("customer_value", "customers")
+
+    # Store profitability.
+    store_terms = {
+        "store", "business", "company", "shop",
+    }
+
+    if has_profit and (
+        words.intersection(store_terms)
+        or "how profitable" in text
+        or "profit margin" in text
+    ):
+        return _result("store_profitability", "profitability")
+
+    if "profit margin" in text or "how profitable" in text:
+        return _result(
+            "store_profitability",
+            "profitability",
+            confidence=0.9,
+        )
+
+    # General store performance.
+    performance_terms = {
+        "performing", "performance", "doing",
+        "health", "healthy", "overall", "summary",
+    }
+
+    if words.intersection(store_terms) or words.intersection(
+        performance_terms
+    ):
+        return _result(
+            "store_performance",
+            "store",
+            confidence=0.8,
+        )
+
+    return _result("unknown", "unknown", 0.0)

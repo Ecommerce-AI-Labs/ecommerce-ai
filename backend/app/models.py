@@ -1,27 +1,26 @@
+from __future__ import annotations
 
 from datetime import datetime
 
 from pydantic import BaseModel
-
 from sqlalchemy import (
     Column,
-    Integer,
-    String,
+    DateTime,
     Float,
     ForeignKey,
-    DateTime,
+    Integer,
     JSON,
+    String,
     UniqueConstraint,
 )
-
 from sqlalchemy.orm import relationship
 
 from app.database import Base
 
 
-# =========================
+# ============================================================
 # PYDANTIC API MODELS
-# =========================
+# ============================================================
 
 class Product(BaseModel):
     name: str
@@ -54,9 +53,10 @@ class Customer(BaseModel):
     email: str
 
 
-# =========================
-# POSTGRESQL DATABASE MODELS
-# =========================
+# ============================================================
+# LEGACY DATABASE MODELS
+# These are retained for compatibility with existing endpoints.
+# ============================================================
 
 class ProductDB(Base):
     __tablename__ = "products"
@@ -76,23 +76,23 @@ class CustomerDB(Base):
     customer_id = Column(
         String,
         unique=True,
-        nullable=False
+        nullable=False,
     )
 
     name = Column(
         String,
-        nullable=False
+        nullable=False,
     )
 
     email = Column(
         String,
         unique=True,
-        nullable=False
+        nullable=False,
     )
 
     orders = relationship(
         "OrderDB",
-        back_populates="customer"
+        back_populates="customer",
     )
 
 
@@ -102,55 +102,55 @@ class OrderDB(Base):
     id = Column(
         Integer,
         primary_key=True,
-        index=True
+        index=True,
     )
 
     order_id = Column(
         String,
         unique=True,
-        nullable=False
+        nullable=False,
     )
 
     customer_id = Column(
         String,
         ForeignKey("customers.customer_id"),
-        nullable=False
+        nullable=False,
     )
 
     product_name = Column(
         String,
-        nullable=False
+        nullable=False,
     )
 
     quantity = Column(
         Integer,
-        nullable=False
+        nullable=False,
     )
 
     price = Column(
         Float,
-        nullable=False
+        nullable=False,
     )
 
     cost = Column(
         Float,
-        nullable=False
+        nullable=False,
     )
 
     order_date = Column(
         DateTime,
-        nullable=False
+        nullable=False,
     )
 
     customer = relationship(
         "CustomerDB",
-        back_populates="orders"
+        back_populates="orders",
     )
 
 
-# =========================
-# STORE SNAPSHOT MODEL
-# =========================
+# ============================================================
+# STORE SNAPSHOTS
+# ============================================================
 
 class StoreSnapshotDB(Base):
     __tablename__ = "store_snapshots"
@@ -158,74 +158,83 @@ class StoreSnapshotDB(Base):
     id = Column(
         Integer,
         primary_key=True,
-        index=True
+        index=True,
+    )
+
+    # Nullable to preserve compatibility with historical
+    # snapshots that have not yet been assigned to a store.
+    store_id = Column(
+        Integer,
+        ForeignKey("stores.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
     )
 
     snapshot_date = Column(
         DateTime,
-        default=datetime.now,
-        nullable=False
+        default=datetime.utcnow,
+        nullable=False,
     )
 
     total_revenue = Column(
         Float,
-        nullable=False
+        nullable=False,
     )
 
     total_cost = Column(
         Float,
-        nullable=False
+        nullable=False,
     )
 
     total_profit = Column(
         Float,
-        nullable=False
+        nullable=False,
     )
 
     total_orders = Column(
         Integer,
-        nullable=False
+        nullable=False,
     )
 
     total_customers = Column(
         Integer,
-        nullable=False
+        nullable=False,
     )
 
     average_order_value = Column(
         Float,
-        nullable=False
+        nullable=False,
     )
 
     profit_margin_percentage = Column(
         Float,
-        nullable=False
+        nullable=False,
     )
 
     metric = Column(
         String,
-        nullable=False
+        nullable=False,
     )
 
     label = Column(
         String,
-        nullable=False
+        nullable=False,
     )
 
     magnitude = Column(
         Float,
-        nullable=False
+        nullable=False,
     )
 
     period = Column(
         DateTime,
-        nullable=False
+        nullable=False,
     )
 
 
-# =========================
-# SHOPIFY PRODUCT MODEL
-# =========================
+# ============================================================
+# SHOPIFY PRODUCTS
+# ============================================================
 
 class ShopifyProduct(Base):
     __tablename__ = "shopify_products"
@@ -241,46 +250,46 @@ class ShopifyProduct(Base):
     id = Column(
         Integer,
         primary_key=True,
-        index=True
+        index=True,
     )
 
     store_id = Column(
         Integer,
         ForeignKey("stores.id", ondelete="CASCADE"),
         nullable=True,
-        index=True
+        index=True,
     )
 
     shopify_id = Column(
         String,
         nullable=False,
-        index=True
+        index=True,
     )
 
     title = Column(
         String,
-        nullable=False
+        nullable=False,
     )
 
     status = Column(
         String,
-        nullable=True
+        nullable=True,
     )
 
     total_inventory = Column(
         Integer,
-        nullable=True
+        nullable=True,
     )
 
     variants = Column(
         JSON,
-        nullable=True
+        nullable=True,
     )
 
 
-# =========================
-# SHOPIFY ORDER MODEL
-# =========================
+# ============================================================
+# SHOPIFY ORDERS
+# ============================================================
 
 class ShopifyOrder(Base):
     __tablename__ = "shopify_orders"
@@ -296,66 +305,66 @@ class ShopifyOrder(Base):
     id = Column(
         Integer,
         primary_key=True,
-        index=True
+        index=True,
     )
 
     store_id = Column(
         Integer,
         ForeignKey("stores.id", ondelete="CASCADE"),
         nullable=True,
-        index=True
+        index=True,
     )
 
     shopify_id = Column(
         String,
         nullable=False,
-        index=True
+        index=True,
     )
 
     order_name = Column(
         String,
-        nullable=False
+        nullable=False,
     )
 
     created_at = Column(
         DateTime,
-        nullable=False
+        nullable=False,
     )
 
     total_price = Column(
         Float,
-        nullable=False
+        nullable=False,
     )
 
     currency = Column(
         String,
-        nullable=False
+        nullable=False,
     )
 
     customer_id = Column(
         String,
-        nullable=True
+        nullable=True,
     )
 
     customer_name = Column(
         String,
-        nullable=True
+        nullable=True,
     )
 
     customer_email = Column(
         String,
-        nullable=True
+        nullable=True,
     )
 
     line_items = Column(
         JSON,
-        nullable=True
+        nullable=True,
     )
 
 
-# =========================
-# SHOPIFY CUSTOMER MODEL
-# =========================
+# ============================================================
+# SHOPIFY CUSTOMERS
+# ============================================================
 
 class ShopifyCustomer(Base):
     __tablename__ = "shopify_customers"
@@ -371,91 +380,154 @@ class ShopifyCustomer(Base):
     id = Column(
         Integer,
         primary_key=True,
-        index=True
+        index=True,
     )
 
     store_id = Column(
         Integer,
         ForeignKey("stores.id", ondelete="CASCADE"),
         nullable=True,
-        index=True
+        index=True,
     )
 
     shopify_id = Column(
         String,
         nullable=False,
-        index=True
+        index=True,
     )
 
     first_name = Column(
         String,
-        nullable=True
+        nullable=True,
     )
 
     last_name = Column(
         String,
-        nullable=True
+        nullable=True,
     )
 
     email = Column(
         String,
-        nullable=True
+        nullable=True,
     )
 
     number_of_orders = Column(
         Integer,
         nullable=False,
-        default=0
+        default=0,
     )
 
     amount_spent = Column(
         Float,
         nullable=False,
-        default=0.0
+        default=0.0,
     )
 
     currency = Column(
         String,
-        nullable=True
+        nullable=True,
     )
 
 
-# =========================
-# AI-SPECIFIC MODELS
-# =========================
+# ============================================================
+# AI INSIGHTS
+# ============================================================
 
 class InsightDB(Base):
     __tablename__ = "insights"
 
-    id = Column(Integer, primary_key=True, index=True)
-    question = Column(String, nullable=False)
-    answer = Column(String, nullable=False)
-    confidence_score = Column(Float, default=0.0)
-    timestamp = Column(DateTime, default=datetime.now)
+    id = Column(
+        Integer,
+        primary_key=True,
+        index=True,
+    )
+
+    question = Column(
+        String,
+        nullable=False,
+    )
+
+    answer = Column(
+        String,
+        nullable=False,
+    )
+
+    confidence_score = Column(
+        Float,
+        default=0.0,
+    )
+
+    timestamp = Column(
+        DateTime,
+        default=datetime.utcnow,
+    )
 
 
 class RecommendationDB(Base):
     __tablename__ = "recommendations"
 
-    id = Column(Integer, primary_key=True, index=True)
-    action = Column(String, nullable=False)
-    impact = Column(Float, nullable=False)
-    priority = Column(Integer, nullable=False)
-    timestamp = Column(DateTime, default=datetime.now)
+    id = Column(
+        Integer,
+        primary_key=True,
+        index=True,
+    )
+
+    action = Column(
+        String,
+        nullable=False,
+    )
+
+    impact = Column(
+        Float,
+        nullable=False,
+    )
+
+    priority = Column(
+        Integer,
+        nullable=False,
+    )
+
+    timestamp = Column(
+        DateTime,
+        default=datetime.utcnow,
+    )
 
 
 class TrendAnalysisDB(Base):
     __tablename__ = "trend_analysis"
 
-    id = Column(Integer, primary_key=True, index=True)
-    metric = Column(String, nullable=False)
-    label = Column(String, nullable=False)
-    magnitude = Column(Float, nullable=False)
-    period = Column(DateTime, nullable=False)
+    id = Column(
+        Integer,
+        primary_key=True,
+        index=True,
+    )
+
+    metric = Column(
+        String,
+        nullable=False,
+    )
+
+    label = Column(
+        String,
+        nullable=False,
+    )
+
+    magnitude = Column(
+        Float,
+        nullable=False,
+    )
+
+    period = Column(
+        DateTime,
+        nullable=False,
+    )
 
     snapshot_id = Column(
         Integer,
-        ForeignKey("store_snapshots.id")
+        ForeignKey("store_snapshots.id"),
+        nullable=True,
     )
 
-    snapshot = relationship("StoreSnapshotDB")
+    snapshot = relationship(
+        "StoreSnapshotDB",
+    )

@@ -31,3 +31,10 @@ htmlcov/
 # Operating system files
 .DS_Store
 Thumbs.db
+# Temporary backend copies and archives
+/backend-clean/
+/backend.zip
+
+# Accidental root-level files
+/app/
+/ntent .backendrequirements.txt

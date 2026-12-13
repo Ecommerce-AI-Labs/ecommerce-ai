@@ -1,91 +1,78 @@
-import os
+
+from __future__ import annotations
+
+from typing import Any
 
 import httpx
-from dotenv import load_dotenv
-
-load_dotenv()
 
 
-class ShopifyClient:
-    def __init__(self):
-        self.store_domain = os.getenv("SHOPIFY_STORE_DOMAIN")
-        self.client_id = os.getenv("SHOPIFY_CLIENT_ID")
-        self.client_secret = os.getenv("SHOPIFY_CLIENT_SECRET")
-        self.api_version = os.getenv("SHOPIFY_API_VERSION")
-
-        if not self.store_domain:
-            raise ValueError("SHOPIFY_STORE_DOMAIN is not configured")
-
-        if not self.client_id:
-            raise ValueError("SHOPIFY_CLIENT_ID is not configured")
-
-        if not self.client_secret:
-            raise ValueError("SHOPIFY_CLIENT_SECRET is not configured")
-
-        if not self.api_version:
-            raise ValueError("SHOPIFY_API_VERSION is not configured")
-
-        self.access_token = None
-
-    def get_access_token(self):
-        url = (
-            f"https://{self.store_domain}"
-            f"/admin/oauth/access_token"
-        )
-
-        response = httpx.post(
-            url,
-            data={
-                "grant_type": "client_credentials",
-                "client_id": self.client_id,
-                "client_secret": self.client_secret,
-            },
-            timeout=30.0,
-        )
-
-        response.raise_for_status()
-
-        data = response.json()
-
-        self.access_token = data["access_token"]
-
-        return self.access_token
-
-    def query(
+class ShopifyAdminClient:
+    def __init__(
         self,
-        graphql_query: str,
-        variables: dict | None = None,
-    ):
-        if not self.access_token:
-            self.get_access_token()
+        shop_domain: str,
+        access_token: str,
+        api_version: str = "2025-10",
+    ) -> None:
+        domain = (shop_domain or "").strip().lower()
 
-        url = (
-            f"https://{self.store_domain}"
+        if "://" in domain:
+            domain = domain.split("://", 1)[1]
+
+        domain = domain.rstrip("/")
+
+        if not domain or "/" in domain:
+            raise ValueError("A valid Shopify store domain is required.")
+
+        if not access_token or not access_token.strip():
+            raise ValueError("A Shopify access token is required.")
+
+        if not api_version or not api_version.strip():
+            raise ValueError("A Shopify API version is required.")
+
+        self.shop_domain = domain
+        self.access_token = access_token.strip()
+        self.api_version = api_version.strip()
+
+        self.url = (
+            f"https://{self.shop_domain}"
             f"/admin/api/{self.api_version}/graphql.json"
         )
+
+    async def query(
+        self,
+        graphql_query: str,
+        variables: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if not graphql_query or not graphql_query.strip():
+            raise ValueError("A Shopify GraphQL query is required.")
 
         headers = {
             "Content-Type": "application/json",
             "X-Shopify-Access-Token": self.access_token,
         }
 
-        response = httpx.post(
-            url,
-            headers=headers,
-            json={
-                "query": graphql_query,
-                "variables": variables or {},
-            },
-            timeout=30.0,
-        )
+        payload = {
+            "query": graphql_query,
+            "variables": variables or {},
+        }
 
-        response.raise_for_status()
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            response = await client.post(
+                self.url,
+                headers=headers,
+                json=payload,
+            )
 
-        data = response.json()
+            response.raise_for_status()
+            data = response.json()
+
+        if not isinstance(data, dict):
+            raise RuntimeError("Shopify returned an invalid response.")
 
         if data.get("errors"):
+            # Do not include credentials or the complete response in the error.
             raise RuntimeError(
-                f"Shopify GraphQL errors: {data['errors']}"
+                "Shopify GraphQL returned one or more errors."
             )
 
         return data
