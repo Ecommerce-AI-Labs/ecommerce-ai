@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 from functools import lru_cache
@@ -16,7 +17,10 @@ from app.config import settings
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
-SUPPORTED_ALGORITHMS = {"RS256", "ES256", "HS256"}
+SUPPORTED_ASYMMETRIC_ALGORITHMS = {"RS256", "ES256"}
+SUPPORTED_ALGORITHMS = SUPPORTED_ASYMMETRIC_ALGORITHMS | {"HS256"}
+
+SUPABASE_AUDIENCE = "authenticated"
 
 
 def _unauthorized() -> HTTPException:
@@ -27,33 +31,56 @@ def _unauthorized() -> HTTPException:
     )
 
 
+def _configuration_error(message: str) -> RuntimeError:
+    return RuntimeError(f"Authentication configuration error: {message}")
+
+
+def _get_issuer() -> str:
+    if not settings.supabase_url:
+        raise _configuration_error(
+            "SUPABASE_URL must be configured"
+        )
+
+    return f"{settings.supabase_url.rstrip('/')}/auth/v1"
+
+
 @lru_cache(maxsize=1)
 def _jwks_client() -> PyJWKClient:
     if not settings.supabase_jwks_url:
-        raise RuntimeError(
-            "SUPABASE_URL or SUPABASE_JWKS_URL must be configured"
+        raise _configuration_error(
+            "SUPABASE_JWKS_URL or SUPABASE_URL must be configured"
         )
 
     return PyJWKClient(
         settings.supabase_jwks_url,
         cache_keys=True,
+        lifespan=300,
     )
 
 
 def decode_supabase_token(token: str) -> dict[str, Any]:
-    try:
-        if not token:
-            raise _unauthorized()
+    """
+    Verify a Supabase access token and return its claims.
 
+    Asymmetric tokens are verified against the Supabase JWKS endpoint.
+    HS256 is supported for projects still using the legacy JWT secret.
+    """
+
+    if not token:
+        raise _unauthorized()
+
+    try:
         header = jwt.get_unverified_header(token)
         algorithm = header.get("alg")
 
         if algorithm not in SUPPORTED_ALGORITHMS:
             raise _unauthorized()
 
+        issuer = _get_issuer()
+
         if algorithm == "HS256":
             if not settings.supabase_jwt_secret:
-                raise RuntimeError(
+                raise _configuration_error(
                     "SUPABASE_JWT_SECRET is not configured"
                 )
 
@@ -66,23 +93,20 @@ def decode_supabase_token(token: str) -> dict[str, Any]:
                 .key
             )
 
-        issuer = (
-            f"{settings.supabase_url}/auth/v1"
-            if settings.supabase_url
-            else None
-        )
-
-        decode_options: dict[str, Any] = {
-            "require": ["exp", "sub"],
-            "verify_aud": False,
-        }
-
         claims = jwt.decode(
             token,
             signing_key,
             algorithms=[algorithm],
             issuer=issuer,
-            options=decode_options,
+            audience=SUPABASE_AUDIENCE,
+            options={
+                "require": ["exp", "sub", "iss", "aud"],
+                "verify_signature": True,
+                "verify_exp": True,
+                "verify_iss": True,
+                "verify_aud": True,
+                "verify_nbf": True,
+            },
         )
 
         subject = claims.get("sub")
@@ -90,9 +114,16 @@ def decode_supabase_token(token: str) -> dict[str, Any]:
         if not isinstance(subject, str) or not subject.strip():
             raise _unauthorized()
 
+        if claims.get("role") == "anon":
+            raise _unauthorized()
+
         return claims
 
     except HTTPException:
+        raise
+
+    except RuntimeError:
+        # Do not hide a missing server-side authentication setting.
         raise
 
     except Exception as exc:
@@ -104,7 +135,6 @@ def get_current_user(
         bearer_scheme
     ),
 ) -> dict[str, Any]:
-
     if credentials is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -123,12 +153,20 @@ def get_current_user(
 
 
 def require_role(*allowed_roles: str):
+    """
+    Require a global Supabase application role.
+
+    This is separate from business membership permissions.
+    """
+
     allowed = set(allowed_roles)
+
+    if not allowed:
+        raise ValueError("At least one role must be provided")
 
     def dependency(
         user: dict[str, Any] = Depends(get_current_user),
     ) -> dict[str, Any]:
-
         app_metadata = user.get("app_metadata") or {}
 
         role = (

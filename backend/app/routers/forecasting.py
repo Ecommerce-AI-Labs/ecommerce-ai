@@ -1,9 +1,16 @@
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
+from app.models import StoreSnapshotDB
+from app.saas_models import StoreDB
 from app.security import get_current_user
-from app.tenant_access import require_business_access
+from app.services.forecasting import forecast_store_snapshots
+from app.tenant_access import (
+    ensure_business_permission,
+    require_business_access,
+)
 
 
 router = APIRouter(
@@ -29,20 +36,66 @@ def forecast_business(
     db: Session = Depends(get_db),
 ):
     access = require_business_access(
-        business_id,
-        user,
-        db,
+        business_id=business_id,
+        user=user,
+        db=db,
     )
 
-    # The existing historical snapshot structure does not yet
-    # provide sufficiently reliable business-scoped history.
-    # Do not mix records belonging to different businesses.
+    ensure_business_permission(
+        access,
+        "view_reports",
+    )
+
+    stores = (
+        db.query(StoreDB)
+        .filter(
+            StoreDB.business_id == business_id,
+            StoreDB.is_active.is_(True),
+        )
+        .order_by(StoreDB.id.asc())
+        .all()
+    )
+
+    if not stores:
+        return {
+            "business_id": business_id,
+            "status": "unavailable",
+            "reason": "This business has no active stores.",
+            "forecasts": {},
+        }
+
+    if len(stores) != 1:
+        return {
+            "business_id": business_id,
+            "status": "unavailable",
+            "reason": (
+                "Forecasting currently requires exactly one "
+                "active store per business."
+            ),
+            "active_store_count": len(stores),
+            "forecasts": {},
+        }
+
+    store = stores[0]
+
+    snapshots = (
+        db.query(StoreSnapshotDB)
+        .filter(
+            StoreSnapshotDB.store_id == store.id
+        )
+        .order_by(
+            StoreSnapshotDB.snapshot_date.asc()
+        )
+        .all()
+    )
+
+    result = forecast_store_snapshots(
+        snapshots,
+        periods=periods,
+    )
+
     return {
         "business_id": business_id,
-        "available": False,
-        "reason": (
-            "Business-scoped historical snapshots are required "
-            "before a reliable forecast can be returned."
-        ),
-        "periods_requested": periods,
+        "store_id": store.id,
+        **result,
     }

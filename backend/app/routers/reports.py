@@ -1,3 +1,8 @@
+
+from __future__ import annotations
+
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -42,9 +47,28 @@ class ReportRequest(BaseModel):
         max_length=180,
     )
 
-    parameters: dict = Field(
+    parameters: dict[str, Any] = Field(
         default_factory=dict,
     )
+
+
+def _get_report_access(
+    report: ReportDB,
+    user: dict,
+    db: Session,
+) -> dict:
+    access = require_business_access(
+        business_id=report.business_id,
+        user=user,
+        db=db,
+    )
+
+    ensure_business_permission(
+        access,
+        "view_reports",
+    )
+
+    return access
 
 
 @router.post("", status_code=201)
@@ -54,9 +78,9 @@ def generate_report(
     db: Session = Depends(get_db),
 ):
     access = require_business_access(
-        payload.business_id,
-        user,
-        db,
+        business_id=payload.business_id,
+        user=user,
+        db=db,
     )
 
     ensure_business_permission(
@@ -70,20 +94,36 @@ def generate_report(
             detail="Agency users cannot generate business reports",
         )
 
-    if access["role"] not in {"owner", "admin", "manager"}:
+    if access["role"] not in {
+        "owner",
+        "admin",
+        "manager",
+    }:
         raise HTTPException(
             status_code=403,
             detail="You do not have permission to generate reports",
         )
 
-    report = create_report(
-        db=db,
-        business_id=payload.business_id,
-        user_id=str(user["sub"]),
-        report_type=payload.report_type,
-        title=payload.title,
-        parameters=payload.parameters,
-    )
+    try:
+        report = create_report(
+            db=db,
+            business_id=payload.business_id,
+            user_id=str(user["sub"]),
+            report_type=payload.report_type,
+            title=payload.title,
+            parameters=payload.parameters,
+        )
+
+        db.commit()
+        db.refresh(report)
+
+    except Exception as exc:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to create report",
+        ) from exc
 
     return {
         "id": report.id,
@@ -104,7 +144,9 @@ def get_report(
 ):
     report = (
         db.query(ReportDB)
-        .filter(ReportDB.id == report_id)
+        .filter(
+            ReportDB.id == report_id,
+        )
         .first()
     )
 
@@ -114,15 +156,10 @@ def get_report(
             detail="Report not found",
         )
 
-    access = require_business_access(
-        report.business_id,
-        user,
-        db,
-    )
-
-    ensure_business_permission(
-        access,
-        "view_reports",
+    _get_report_access(
+        report=report,
+        user=user,
+        db=db,
     )
 
     return {

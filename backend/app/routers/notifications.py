@@ -1,3 +1,6 @@
+
+from __future__ import annotations
+
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -5,10 +8,10 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.security import get_current_user
-from app.saas_models import (
-    AgencyClientDB,
-    BusinessMembershipDB,
-    NotificationDB,
+from app.saas_models import NotificationDB
+from app.tenant_access import (
+    get_db_session,
+    require_business_access,
 )
 
 
@@ -27,35 +30,6 @@ def get_db():
         db.close()
 
 
-def _allowed_business_ids(
-    db: Session,
-    user_id: str,
-) -> set[int]:
-
-    membership_ids = {
-        row.business_id
-        for row in (
-            db.query(BusinessMembershipDB)
-            .filter_by(user_id=user_id)
-            .all()
-        )
-    }
-
-    agency_ids = {
-        row.business_id
-        for row in (
-            db.query(AgencyClientDB)
-            .filter(
-                AgencyClientDB.agency_user_id == user_id,
-                AgencyClientDB.approved_at.isnot(None),
-            )
-            .all()
-        )
-    }
-
-    return membership_ids | agency_ids
-
-
 @router.get("")
 def list_notifications(
     unread_only: bool = False,
@@ -64,20 +38,10 @@ def list_notifications(
     db: Session = Depends(get_db),
 ):
     user_id = str(user["sub"])
-    business_ids = _allowed_business_ids(
-        db,
-        user_id,
-    )
-
-    if not business_ids:
-        return {"notifications": []}
 
     query = (
         db.query(NotificationDB)
-        .filter(
-            NotificationDB.user_id == user_id,
-            NotificationDB.business_id.in_(business_ids),
-        )
+        .filter(NotificationDB.user_id == user_id)
     )
 
     if unread_only:
@@ -92,6 +56,31 @@ def list_notifications(
         .all()
     )
 
+    # Only return notifications for businesses the user
+    # is currently authorised to access.
+    authorised_business_ids = set()
+
+    for row in rows:
+        if row.business_id in authorised_business_ids:
+            continue
+
+        try:
+            require_business_access(
+                business_id=row.business_id,
+                user=user,
+                db=db,
+            )
+            authorised_business_ids.add(row.business_id)
+
+        except HTTPException:
+            continue
+
+    authorised_rows = [
+        row
+        for row in rows
+        if row.business_id in authorised_business_ids
+    ]
+
     return {
         "notifications": [
             {
@@ -105,7 +94,7 @@ def list_notifications(
                 "created_at": row.created_at,
                 "metadata": row.metadata_json,
             }
-            for row in rows
+            for row in authorised_rows
         ]
     }
 
@@ -118,17 +107,11 @@ def mark_read(
 ):
     user_id = str(user["sub"])
 
-    business_ids = _allowed_business_ids(
-        db,
-        user_id,
-    )
-
     row = (
         db.query(NotificationDB)
         .filter(
             NotificationDB.id == notification_id,
             NotificationDB.user_id == user_id,
-            NotificationDB.business_id.in_(business_ids),
         )
         .first()
     )
@@ -139,9 +122,17 @@ def mark_read(
             detail="Notification not found",
         )
 
-    row.read_at = datetime.utcnow()
+    # Confirm current access before changing the notification.
+    require_business_access(
+        business_id=row.business_id,
+        user=user,
+        db=db,
+    )
 
-    db.commit()
+    if row.read_at is None:
+        row.read_at = datetime.utcnow()
+        db.commit()
+        db.refresh(row)
 
     return {
         "status": "read",

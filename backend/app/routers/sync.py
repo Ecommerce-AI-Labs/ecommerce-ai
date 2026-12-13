@@ -1,4 +1,6 @@
 
+from __future__ import annotations
+
 import json
 from datetime import datetime, timezone
 from typing import Any
@@ -8,11 +10,13 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.security import get_current_user
+from app.tenant_access import (
+    ensure_business_permission,
+    require_store_access,
+)
 from app.saas_models import (
     StoreDB,
     IntegrationConnectionDB,
-    BusinessMembershipDB,
-    AgencyClientDB,
 )
 from app.models import (
     ShopifyProduct,
@@ -59,64 +63,33 @@ def parse_shopify_datetime(value: str | None) -> datetime:
 
 
 def get_money_amount(money: dict | None) -> float:
-    if not money:
+    if not isinstance(money, dict):
         return 0.0
 
-    return float(money.get("amount") or 0)
+    amount = money.get("amount")
+
+    if amount is None:
+        return 0.0
+
+    return float(amount)
 
 
-def get_connection_access(
-    db: Session,
-    business_id: int,
-    user_id: str,
-) -> bool:
-
-    membership = (
-        db.query(BusinessMembershipDB)
-        .filter_by(
-            business_id=business_id,
-            user_id=user_id,
-        )
-        .first()
-    )
-
-    agency = (
-        db.query(AgencyClientDB)
-        .filter_by(
-            business_id=business_id,
-            agency_user_id=user_id,
-        )
-        .filter(
-            AgencyClientDB.approved_at.isnot(None)
-        )
-        .first()
-    )
-
-    if membership:
-        return membership.role in {
-            "owner",
-            "admin",
-            "manager",
-        }
-
-    if agency:
-        return agency.access_level == "manager"
-
-    return False
-
+# ============================================================
+# TOP-LEVEL PAGINATION
+# ============================================================
 
 async def fetch_all_pages(
     client: ShopifyAdminClient,
     query: str,
     resource_key: str,
-    page_size: int = 100,
+    page_size: int = 250,
 ) -> list[dict[str, Any]]:
 
-    results = []
+    results: list[dict[str, Any]] = []
     cursor = None
+    seen_cursors = set()
 
     while True:
-
         data = await client.query(
             query,
             {
@@ -126,31 +99,46 @@ async def fetch_all_pages(
         )
 
         resource = (
-            data.get("data", {})
-            .get(resource_key, {})
+            data.get("data", {}).get(resource_key)
         )
 
-        nodes = resource.get("nodes", [])
+        if not isinstance(resource, dict):
+            raise RuntimeError(
+                f"Shopify returned invalid {resource_key} data"
+            )
 
-        results.extend(nodes)
+        nodes = resource.get("nodes") or []
 
-        page_info = resource.get(
-            "pageInfo",
-            {},
+        if not isinstance(nodes, list):
+            raise RuntimeError(
+                f"Shopify returned invalid {resource_key} nodes"
+            )
+
+        results.extend(
+            node for node in nodes
+            if isinstance(node, dict)
         )
+
+        page_info = resource.get("pageInfo") or {}
 
         if not page_info.get("hasNextPage"):
             break
 
         cursor = page_info.get("endCursor")
 
-        if not cursor:
+        if not cursor or cursor in seen_cursors:
             raise RuntimeError(
                 f"Shopify pagination failed for {resource_key}"
             )
 
+        seen_cursors.add(cursor)
+
     return results
 
+
+# ============================================================
+# SHOPIFY GRAPHQL QUERIES
+# ============================================================
 
 PRODUCT_QUERY = """
 query Products($first: Int!, $after: String) {
@@ -160,7 +148,7 @@ query Products($first: Int!, $after: String) {
             title
             status
             totalInventory
-            variants(first: 100) {
+            variants(first: 250) {
                 nodes {
                     id
                     title
@@ -174,11 +162,42 @@ query Products($first: Int!, $after: String) {
                         }
                     }
                 }
+                pageInfo {
+                    hasNextPage
+                    endCursor
+                }
             }
         }
         pageInfo {
             hasNextPage
             endCursor
+        }
+    }
+}
+"""
+
+
+PRODUCT_VARIANTS_QUERY = """
+query ProductVariants($id: ID!, $first: Int!, $after: String) {
+    product(id: $id) {
+        variants(first: $first, after: $after) {
+            nodes {
+                id
+                title
+                sku
+                price
+                inventoryQuantity
+                inventoryItem {
+                    unitCost {
+                        amount
+                        currencyCode
+                    }
+                }
+            }
+            pageInfo {
+                hasNextPage
+                endCursor
+            }
         }
     }
 }
@@ -209,7 +228,7 @@ query Orders($first: Int!, $after: String) {
                 lastName
                 email
             }
-            lineItems(first: 100) {
+            lineItems(first: 250) {
                 nodes {
                     title
                     quantity
@@ -229,11 +248,48 @@ query Orders($first: Int!, $after: String) {
                         }
                     }
                 }
+                pageInfo {
+                    hasNextPage
+                    endCursor
+                }
             }
         }
         pageInfo {
             hasNextPage
             endCursor
+        }
+    }
+}
+"""
+
+
+ORDER_LINE_ITEMS_QUERY = """
+query OrderLineItems($id: ID!, $first: Int!, $after: String) {
+    order(id: $id) {
+        lineItems(first: $first, after: $after) {
+            nodes {
+                title
+                quantity
+                sku
+                product {
+                    id
+                    title
+                }
+                variant {
+                    id
+                    price
+                }
+                originalUnitPriceSet {
+                    shopMoney {
+                        amount
+                        currencyCode
+                    }
+                }
+            }
+            pageInfo {
+                hasNextPage
+                endCursor
+            }
         }
     }
 }
@@ -263,6 +319,132 @@ query Customers($first: Int!, $after: String) {
 """
 
 
+# ============================================================
+# NESTED PAGINATION
+# ============================================================
+
+async def complete_product_variants(
+    client: ShopifyAdminClient,
+    products: list[dict[str, Any]],
+) -> None:
+
+    for product in products:
+        product_id = product.get("id")
+
+        if not product_id:
+            continue
+
+        connection = product.get("variants") or {}
+        variants = list(connection.get("nodes") or [])
+        page_info = connection.get("pageInfo") or {}
+
+        cursor = page_info.get("endCursor")
+        seen_cursors = set()
+
+        while page_info.get("hasNextPage"):
+            if not cursor or cursor in seen_cursors:
+                raise RuntimeError(
+                    "Shopify variant pagination failed"
+                )
+
+            seen_cursors.add(cursor)
+
+            data = await client.query(
+                PRODUCT_VARIANTS_QUERY,
+                {
+                    "id": product_id,
+                    "first": 250,
+                    "after": cursor,
+                },
+            )
+
+            product_data = (
+                data.get("data", {}).get("product")
+            )
+
+            if not isinstance(product_data, dict):
+                raise RuntimeError(
+                    "Shopify product could not be retrieved"
+                )
+
+            connection = product_data.get("variants") or {}
+
+            variants.extend(
+                connection.get("nodes") or []
+            )
+
+            page_info = connection.get("pageInfo") or {}
+            cursor = page_info.get("endCursor")
+
+        product["variants"] = {
+            "nodes": variants,
+            "pageInfo": page_info,
+        }
+
+
+async def complete_order_line_items(
+    client: ShopifyAdminClient,
+    orders: list[dict[str, Any]],
+) -> None:
+
+    for order in orders:
+        order_id = order.get("id")
+
+        if not order_id:
+            continue
+
+        connection = order.get("lineItems") or {}
+        line_items = list(connection.get("nodes") or [])
+        page_info = connection.get("pageInfo") or {}
+
+        cursor = page_info.get("endCursor")
+        seen_cursors = set()
+
+        while page_info.get("hasNextPage"):
+            if not cursor or cursor in seen_cursors:
+                raise RuntimeError(
+                    "Shopify order line-item pagination failed"
+                )
+
+            seen_cursors.add(cursor)
+
+            data = await client.query(
+                ORDER_LINE_ITEMS_QUERY,
+                {
+                    "id": order_id,
+                    "first": 250,
+                    "after": cursor,
+                },
+            )
+
+            order_data = (
+                data.get("data", {}).get("order")
+            )
+
+            if not isinstance(order_data, dict):
+                raise RuntimeError(
+                    "Shopify order could not be retrieved"
+                )
+
+            connection = order_data.get("lineItems") or {}
+
+            line_items.extend(
+                connection.get("nodes") or []
+            )
+
+            page_info = connection.get("pageInfo") or {}
+            cursor = page_info.get("endCursor")
+
+        order["lineItems"] = {
+            "nodes": line_items,
+            "pageInfo": page_info,
+        }
+
+
+# ============================================================
+# SAVE PRODUCTS
+# ============================================================
+
 def save_products(
     db: Session,
     store_id: int,
@@ -272,7 +454,6 @@ def save_products(
     saved = 0
 
     for item in products:
-
         shopify_id = item.get("id")
 
         if not shopify_id:
@@ -288,14 +469,12 @@ def save_products(
         )
 
         variants_data = (
-            item.get("variants", {})
-            .get("nodes", [])
-        )
+            item.get("variants") or {}
+        ).get("nodes") or []
 
         variants = []
 
         for variant in variants_data:
-
             inventory_item = (
                 variant.get("inventoryItem") or {}
             )
@@ -304,33 +483,29 @@ def save_products(
                 inventory_item.get("unitCost") or {}
             )
 
+            unit_cost = unit_cost_data.get("amount")
+
             variants.append({
                 "shopify_id": variant.get("id"),
                 "title": variant.get("title"),
                 "sku": variant.get("sku"),
-                "price": float(
-                    variant.get("price") or 0
-                ),
+                "price": float(variant.get("price") or 0),
                 "inventory_quantity": int(
                     variant.get("inventoryQuantity") or 0
                 ),
                 "unit_cost": (
-                    float(unit_cost_data["amount"])
-                    if unit_cost_data.get("amount") is not None
+                    float(unit_cost)
+                    if unit_cost is not None
                     else None
                 ),
-                "currency": unit_cost_data.get(
-                    "currencyCode"
-                ),
+                "currency": unit_cost_data.get("currencyCode"),
             })
 
-        if not row:
-
+        if row is None:
             row = ShopifyProduct(
                 store_id=store_id,
                 shopify_id=shopify_id,
             )
-
             db.add(row)
 
         row.title = item.get("title") or "Untitled product"
@@ -345,6 +520,10 @@ def save_products(
     return saved
 
 
+# ============================================================
+# SAVE ORDERS
+# ============================================================
+
 def save_orders(
     db: Session,
     store_id: int,
@@ -354,7 +533,6 @@ def save_orders(
     saved = 0
 
     for item in orders:
-
         shopify_id = item.get("id")
 
         if not shopify_id:
@@ -370,21 +548,18 @@ def save_orders(
         )
 
         price_data = (
-            item.get("totalPriceSet", {})
-            .get("shopMoney", {})
+            item.get("totalPriceSet", {}).get("shopMoney", {})
         )
 
         customer = item.get("customer") or {}
 
         line_items_data = (
-            item.get("lineItems", {})
-            .get("nodes", [])
-        )
+            item.get("lineItems") or {}
+        ).get("nodes") or []
 
         line_items = []
 
         for line in line_items_data:
-
             product = line.get("product") or {}
             variant = line.get("variant") or {}
 
@@ -403,46 +578,34 @@ def save_orders(
                 "title": line.get("title"),
                 "variant_id": variant.get("id"),
                 "sku": line.get("sku"),
-                "quantity": int(
-                    line.get("quantity") or 0
-                ),
+                "quantity": int(line.get("quantity") or 0),
                 "price": get_money_amount(unit_price),
             })
 
         customer_name = " ".join(
-            part for part in [
+            part
+            for part in (
                 customer.get("firstName"),
                 customer.get("lastName"),
-            ]
+            )
             if part
         ).strip()
 
-        if not row:
-
+        if row is None:
             row = ShopifyOrder(
                 store_id=store_id,
                 shopify_id=shopify_id,
             )
-
             db.add(row)
 
-        row.order_name = (
-            item.get("name") or shopify_id
-        )
-
+        row.order_name = item.get("name") or shopify_id
         row.created_at = parse_shopify_datetime(
             item.get("createdAt")
         )
-
-        row.total_price = get_money_amount(
-            price_data
-        )
-
+        row.total_price = get_money_amount(price_data)
         row.currency = (
-            price_data.get("currencyCode")
-            or "USD"
+            price_data.get("currencyCode") or "USD"
         )
-
         row.customer_id = customer.get("id")
         row.customer_name = customer_name or None
         row.customer_email = customer.get("email")
@@ -453,6 +616,10 @@ def save_orders(
     return saved
 
 
+# ============================================================
+# SAVE CUSTOMERS
+# ============================================================
+
 def save_customers(
     db: Session,
     store_id: int,
@@ -462,7 +629,6 @@ def save_customers(
     saved = 0
 
     for item in customers:
-
         shopify_id = item.get("id")
 
         if not shopify_id:
@@ -477,39 +643,32 @@ def save_customers(
             .first()
         )
 
-        amount_spent = (
-            item.get("amountSpent") or {}
-        )
+        amount_spent = item.get("amountSpent") or {}
 
-        if not row:
-
+        if row is None:
             row = ShopifyCustomer(
                 store_id=store_id,
                 shopify_id=shopify_id,
             )
-
             db.add(row)
 
         row.first_name = item.get("firstName")
         row.last_name = item.get("lastName")
         row.email = item.get("email")
-
         row.number_of_orders = int(
             item.get("numberOfOrders") or 0
         )
-
-        row.amount_spent = get_money_amount(
-            amount_spent
-        )
-
-        row.currency = amount_spent.get(
-            "currencyCode"
-        )
+        row.amount_spent = get_money_amount(amount_spent)
+        row.currency = amount_spent.get("currencyCode")
 
         saved += 1
 
     return saved
 
+
+# ============================================================
+# SHOPIFY STORE SYNCHRONISATION
+# ============================================================
 
 @router.post("/shopify/{store_id}")
 async def sync_shopify_store(
@@ -517,33 +676,31 @@ async def sync_shopify_store(
     user: dict = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    access = require_store_access(
+        store_id=store_id,
+        user=user,
+        db=db,
+    )
+
+    ensure_business_permission(
+        access=access,
+        permission="manage_integrations",
+    )
 
     store = (
         db.query(StoreDB)
-        .filter_by(
-            id=store_id,
-            is_active=True,
-            platform="shopify",
+        .filter(
+            StoreDB.id == store_id,
+            StoreDB.is_active.is_(True),
+            StoreDB.platform == "shopify",
         )
         .first()
     )
 
-    if not store:
+    if store is None:
         raise HTTPException(
             status_code=404,
             detail="Shopify store not found",
-        )
-
-    user_id = str(user["sub"])
-
-    if not get_connection_access(
-        db,
-        store.business_id,
-        user_id,
-    ):
-        raise HTTPException(
-            status_code=403,
-            detail="Integration management permission required",
         )
 
     connection = (
@@ -552,11 +709,12 @@ async def sync_shopify_store(
             store_id=store_id,
             provider="shopify",
         )
+        .with_for_update()
         .first()
     )
 
     if (
-        not connection
+        connection is None
         or not connection.credentials_encrypted
         or connection.status not in {
             "configured",
@@ -566,11 +724,10 @@ async def sync_shopify_store(
     ):
         raise HTTPException(
             status_code=409,
-            detail="Shopify credentials are not configured",
+            detail="Shopify credentials are not configured or a sync is already running",
         )
 
     try:
-
         credentials = json.loads(
             decrypt_secret(
                 connection.credentials_encrypted
@@ -596,10 +753,20 @@ async def sync_shopify_store(
             "products",
         )
 
+        await complete_product_variants(
+            client,
+            products,
+        )
+
         orders = await fetch_all_pages(
             client,
             ORDER_QUERY,
             "orders",
+        )
+
+        await complete_order_line_items(
+            client,
+            orders,
         )
 
         customers = await fetch_all_pages(
@@ -642,7 +809,6 @@ async def sync_shopify_store(
         }
 
     except Exception as exc:
-
         db.rollback()
 
         connection = (
@@ -654,8 +820,7 @@ async def sync_shopify_store(
             .first()
         )
 
-        if connection:
-
+        if connection is not None:
             connection.status = "error"
             connection.last_error = (
                 f"Synchronisation failed: {type(exc).__name__}"
@@ -665,5 +830,8 @@ async def sync_shopify_store(
 
         raise HTTPException(
             status_code=502,
-            detail="Shopify synchronisation failed. Check the integration connection and permissions.",
+            detail=(
+                "Shopify synchronisation failed. "
+                "Check the integration connection and permissions."
+            ),
         ) from exc

@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 from typing import Any
@@ -49,7 +50,6 @@ ROLE_PERMISSIONS = {
         "manage_billing",
         "manage_agency_access",
     },
-
     "admin": {
         "view_business",
         "manage_business",
@@ -59,14 +59,12 @@ ROLE_PERMISSIONS = {
         "view_reports",
         "manage_agency_access",
     },
-
     "manager": {
         "view_business",
         "manage_stores",
         "manage_integrations",
         "view_reports",
     },
-
     "viewer": {
         "view_business",
         "view_reports",
@@ -84,12 +82,10 @@ AGENCY_PERMISSIONS = {
         "view_reports",
         "manage_stores",
     },
-
     "analyst": {
         "view_business",
         "view_reports",
     },
-
     "viewer": {
         "view_business",
     },
@@ -105,7 +101,6 @@ def get_db_session():
 
     try:
         yield db
-
     finally:
         db.close()
 
@@ -138,6 +133,47 @@ def _get_active_business(
 
 
 # ============================================================
+# MEMBERSHIP LOOKUP
+# ============================================================
+
+def _get_business_membership(
+    db: Session,
+    business_id: int,
+    user_id: str,
+) -> BusinessMembershipDB | None:
+
+    return (
+        db.query(BusinessMembershipDB)
+        .filter(
+            BusinessMembershipDB.business_id == business_id,
+            BusinessMembershipDB.user_id == user_id,
+        )
+        .first()
+    )
+
+
+# ============================================================
+# AGENCY ACCESS LOOKUP
+# ============================================================
+
+def _get_approved_agency_access(
+    db: Session,
+    business_id: int,
+    user_id: str,
+) -> AgencyClientDB | None:
+
+    return (
+        db.query(AgencyClientDB)
+        .filter(
+            AgencyClientDB.business_id == business_id,
+            AgencyClientDB.agency_user_id == user_id,
+            AgencyClientDB.approved_at.isnot(None),
+        )
+        .first()
+    )
+
+
+# ============================================================
 # BUSINESS ACCESS
 # ============================================================
 
@@ -160,16 +196,15 @@ def require_business_access(
         business_id=business_id,
     )
 
-    membership = (
-        db.query(BusinessMembershipDB)
-        .filter_by(
-            business_id=business_id,
-            user_id=user_id,
-        )
-        .first()
+    membership = _get_business_membership(
+        db=db,
+        business_id=business_id,
+        user_id=user_id,
     )
 
+    # Direct business membership takes precedence.
     if membership is not None:
+
         if membership.role not in BUSINESS_ROLES:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -184,16 +219,10 @@ def require_business_access(
             "membership_id": membership.id,
         }
 
-    agency = (
-        db.query(AgencyClientDB)
-        .filter_by(
-            business_id=business_id,
-            agency_user_id=user_id,
-        )
-        .filter(
-            AgencyClientDB.approved_at.isnot(None)
-        )
-        .first()
+    agency = _get_approved_agency_access(
+        db=db,
+        business_id=business_id,
+        user_id=user_id,
     )
 
     if agency is None:
@@ -236,7 +265,6 @@ def ensure_business_permission(
 
     if access.get("is_agency_access"):
         permissions = AGENCY_PERMISSIONS.get(role, set())
-
     else:
         permissions = ROLE_PERMISSIONS.get(role, set())
 
@@ -247,6 +275,35 @@ def ensure_business_permission(
         )
 
     return access
+
+
+# ============================================================
+# BUSINESS PERMISSION DEPENDENCY FACTORY
+# ============================================================
+
+def require_business_permission(permission: str):
+    """
+    Create a FastAPI dependency that verifies both business access
+    and the requested permission.
+    """
+
+    def dependency(
+        business_id: int,
+        access: dict[str, Any] = Depends(require_business_access),
+    ) -> dict[str, Any]:
+
+        if access.get("business_id") != business_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Business access mismatch",
+            )
+
+        return ensure_business_permission(
+            access=access,
+            permission=permission,
+        )
+
+    return dependency
 
 
 # ============================================================
@@ -274,8 +331,7 @@ def require_store_access(
             detail="Store not found",
         )
 
-    # A user must first have access to the business
-    # that owns the requested store.
+    # Store access must always be backed by access to its business.
     access = require_business_access(
         business_id=store.business_id,
         user=user,

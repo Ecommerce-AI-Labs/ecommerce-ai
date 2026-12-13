@@ -1,4 +1,5 @@
-from fastapi import APIRouter
+
+from fastapi import APIRouter, HTTPException
 from sqlalchemy import text
 
 from app.config import settings
@@ -30,8 +31,11 @@ def readiness():
             "database": "connected",
         }
 
-    except Exception:
-        return {
-            "status": "not_ready",
-            "database": "unavailable",
-        }
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "not_ready",
+                "database": "unavailable",
+            },
+        ) from exc

@@ -5,10 +5,11 @@ from fastapi import FastAPI
 
 from app.config import settings
 
-# Import both model modules so SQLAlchemy registers all model metadata.
-# This does not create or modify database tables.
+# Register all SQLAlchemy models.
+# Importing models does not create or modify database tables.
 from app import models as _legacy_models
 from app import saas_models as _saas_models
+from app import oauth_models as _oauth_models
 
 from app.routers.ai import router as ai_router
 from app.routers.auth import router as auth_router
@@ -43,25 +44,17 @@ def root():
     }
 
 
-# System and readiness endpoints.
 app.include_router(health_router)
-
-# Authentication and account endpoints.
 app.include_router(auth_router)
-
-# Business and tenant management.
 app.include_router(businesses_router)
 
-# Store integrations and synchronisation.
 app.include_router(integrations_router)
 app.include_router(oauth_router)
 app.include_router(sync_router)
 
-# Analytics and AI.
 app.include_router(ai_router)
 app.include_router(forecasting_router)
 app.include_router(reports_router)
 
-# Notifications and subscriptions.
 app.include_router(notifications_router)
 app.include_router(billing_router)
