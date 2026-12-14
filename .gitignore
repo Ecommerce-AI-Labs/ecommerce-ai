@@ -36,3 +36,6 @@ Thumbs.db
 **/node_modules/
 **/.next/
 **/out/
+
+# TypeScript generated files
+*.tsbuildinfo
