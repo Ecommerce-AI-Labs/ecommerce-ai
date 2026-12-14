@@ -161,7 +161,7 @@ export function AppShell() {
       return;
     }
 
-    window.location.href = "/login";
+    window.location.href = "/signin";
   };
 
   const navigate = (page: PageId) => {

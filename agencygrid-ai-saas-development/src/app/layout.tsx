@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
+import "./ecommerce-dashboard.css";
 
 export const metadata: Metadata = {
   title: "AgencyGrid — One intelligent command centre for commerce",

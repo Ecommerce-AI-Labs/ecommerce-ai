@@ -1,6 +1,8 @@
 import { z } from "zod";
 
-const optionalLabel = z.string().trim().max(100).transform((value) => value || null);
+const optionalLabel = z
+  .union([z.string().trim().max(100), z.null()])
+  .transform((value) => value || null);
 
 export const onboardingSchema = z.object({
   fullName: z.string().trim().min(2, "Enter your full name.").max(120),
