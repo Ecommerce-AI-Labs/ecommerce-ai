@@ -1,5 +1,8 @@
+
 import type { NextConfig } from "next";
 
-const nextConfig: NextConfig = {};
+const nextConfig: NextConfig = {
+  allowedDevOrigins: ["10.0.0.22"],
+};
 
 export default nextConfig;
