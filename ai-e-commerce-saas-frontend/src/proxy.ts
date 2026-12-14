@@ -1,4 +1,5 @@
-﻿import { createServerClient } from "@supabase/ssr";
+﻿
+import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 export async function proxy(request: NextRequest) {
@@ -39,8 +40,42 @@ export async function proxy(request: NextRequest) {
     }
   );
 
-  // Refreshes the user's authentication session when necessary.
-  await supabase.auth.getClaims();
+  // Validate and refresh the user's authentication session.
+  const { data, error } = await supabase.auth.getClaims();
+
+  const isAuthenticated = !error && !!data?.claims;
+  const pathname = request.nextUrl.pathname;
+
+  // Protect the main dashboard.
+  if (!isAuthenticated && pathname === "/") {
+    const redirectUrl = request.nextUrl.clone();
+    redirectUrl.pathname = "/login";
+
+    const redirectResponse = NextResponse.redirect(redirectUrl);
+
+    supabaseResponse.cookies.getAll().forEach(({ name, value, ...options }) => {
+      redirectResponse.cookies.set(name, value, options);
+    });
+
+    return redirectResponse;
+  }
+
+  // Prevent authenticated users from revisiting login and signup.
+  if (
+    isAuthenticated &&
+    (pathname === "/login" || pathname === "/signup")
+  ) {
+    const redirectUrl = request.nextUrl.clone();
+    redirectUrl.pathname = "/";
+
+    const redirectResponse = NextResponse.redirect(redirectUrl);
+
+    supabaseResponse.cookies.getAll().forEach(({ name, value, ...options }) => {
+      redirectResponse.cookies.set(name, value, options);
+    });
+
+    return redirectResponse;
+  }
 
   return supabaseResponse;
 }

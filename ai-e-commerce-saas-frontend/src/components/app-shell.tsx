@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -57,6 +58,7 @@ import { IntelligenceView } from "@/components/views/intelligence-view";
 import { OperationsView } from "@/components/views/operations-view";
 import { IconButton, SelectField } from "@/components/ui";
 import { navigationGroups, pageMeta, rangeOptions, stores, type PageId, type RangeOption } from "@/lib/mock-data";
+import { createClient } from "@/lib/supabase/client";
 
 const iconMap: Record<string, LucideIcon> = {
   LayoutDashboard,
@@ -143,6 +145,20 @@ export function AppShell() {
     window.setTimeout(() => setToast((current) => current === message ? "" : current), 3200);
   };
 
+  // Sign out the authenticated Supabase user.
+  const handleSignOut = async () => {
+    const supabase = createClient();
+
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+      showToast("Sign out failed. Please try again.");
+      return;
+    }
+
+    window.location.href = "/login";
+  };
+
   const navigate = (page: PageId) => {
     setActivePage(page);
     setMobileOpen(false);
@@ -196,7 +212,7 @@ export function AppShell() {
         <button className="sidebar-profile" type="button" onClick={() => setAccountOpen(!accountOpen)}>
           <span className="profile-avatar">OL<span className="profile-online" /></span><span className="profile-details"><strong>Olivia Lane</strong><small>Owner</small></span><MoreHorizontal size={16} />
         </button>
-        {accountOpen && <div className="sidebar-account-menu"><div className="account-menu-heading"><span className="profile-avatar small">OL</span><span><strong>Olivia Lane</strong><small>olivia@northstarsupply.co</small></span></div><button type="button" onClick={() => navigate("settings")}><UserRound size={14} /> Personal profile <span>⌘ P</span></button><button type="button" onClick={() => navigate("settings")}><Settings2 size={14} /> Workspace settings</button><button type="button" onClick={() => navigate("billing")}><CreditCard size={14} /> Subscription & billing</button><div className="account-menu-divider" /><button type="button" onClick={() => showToast("You are in a sample workspace — no sign-out is needed")}><LogOut size={14} /> Sign out</button></div>}
+        {accountOpen && <div className="sidebar-account-menu"><div className="account-menu-heading"><span className="profile-avatar small">OL</span><span><strong>Olivia Lane</strong><small>olivia@northstarsupply.co</small></span></div><button type="button" onClick={() => navigate("settings")}><UserRound size={14} /> Personal profile <span>⌘ P</span></button><button type="button" onClick={() => navigate("settings")}><Settings2 size={14} /> Workspace settings</button><button type="button" onClick={() => navigate("billing")}><CreditCard size={14} /> Subscription & billing</button><div className="account-menu-divider" /><button type="button" onClick={handleSignOut}><LogOut size={14} /> Sign out</button></div>}
       </aside>
 
       <div className="shell-main">
