@@ -39,7 +39,7 @@ def select_relevant_data(
     """
 
     store_data = _as_dict(store_data)
-    product_data = _as_dict(product_data)
+
     customer_data = _as_dict(customer_data)
 
     historical_snapshots = (
