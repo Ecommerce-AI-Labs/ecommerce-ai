@@ -1,0 +1,85 @@
+@import "tailwindcss";
+@config "../../tailwind.config.ts";
+
+@theme {
+  --color-ink: #111111;
+  --color-paper: #ffffff;
+  --color-soft: #f7f7f5;
+  --color-subtle: #f0f0ee;
+  --color-line: #e7e7e4;
+  --color-muted: #777873;
+  --color-positive: #507c62;
+  --color-negative: #a45850;
+  --font-sans: "Inter", "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Inter", "Helvetica Neue", Arial, sans-serif;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.875rem;
+  --radius-lg: 1.25rem;
+  --radius-xl: 1.75rem;
+  --radius-pill: 9999px;
+  --shadow-card: 0 1px 2px rgba(17, 17, 17, .04), 0 14px 38px rgba(17, 17, 17, .045);
+  --shadow-float: 0 18px 60px rgba(17, 17, 17, .12);
+}
+
+:root {
+  color-scheme: light;
+  --page-gutter: clamp(1.25rem, 4vw, 4.5rem);
+  --section-space: clamp(5rem, 11vw, 9rem);
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 90px; }
+body {
+  margin: 0;
+  background: #fff;
+  color: #111;
+  font-family: Inter, "Helvetica Neue", Arial, sans-serif;
+  font-feature-settings: "ss01" on, "cv11" on;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, textarea, select { font: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 2px solid #111;
+  outline-offset: 3px;
+}
+::selection { background: #111; color: #fff; }
+
+.site-grid {
+  background-image: linear-gradient(rgba(17,17,17,.055) 1px, transparent 1px), linear-gradient(90deg, rgba(17,17,17,.055) 1px, transparent 1px);
+  background-size: 52px 52px;
+  mask-image: linear-gradient(to bottom, #000 0%, transparent 90%);
+}
+.site-grid-dark {
+  background-image: linear-gradient(rgba(255,255,255,.075) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.075) 1px, transparent 1px);
+  background-size: 52px 52px;
+  mask-image: linear-gradient(to bottom, #000 0%, transparent 100%);
+}
+.grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: .17;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.18'/%3E%3C/svg%3E");
+  mix-blend-mode: multiply;
+}
+.scroll-progress { position: fixed; z-index: 80; inset: 0 auto auto 0; height: 2px; width: 100%; background: #111; transform-origin: 0 50%; }
+.marquee-clip { overflow: hidden; width: 100%; }
+.marquee-track { display: flex; width: max-content; }
+.marquee-group { display: flex; align-items: center; gap: 3.5rem; padding-right: 3.5rem; }
+.grid-pulse { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.grid-pulse::before { content: ""; position: absolute; inset: 0; background-image: linear-gradient(rgba(17,17,17,.065) 1px, transparent 1px), linear-gradient(90deg, rgba(17,17,17,.065) 1px, transparent 1px); background-size: 48px 48px; mask-image: radial-gradient(ellipse at 50% 22%, black 8%, transparent 76%); }
+.grid-pulse-cells { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(8, minmax(48px, 1fr)); grid-auto-rows: minmax(48px, 1fr); opacity: .55; }
+.grid-pulse-cell { border: 1px solid rgba(17,17,17,.055); background: rgba(17,17,17,.025); }
+
+.container-page { width: min(100% - 2 * var(--page-gutter), 1440px); margin-inline: auto; }
+.section-space { padding-block: var(--section-space); }
+.eyebrow { font-size: 10px; letter-spacing: .18em; text-transform: uppercase; font-weight: 650; }
+.display-heading { font-size: clamp(3.5rem, 8.1vw, 8rem); line-height: .9; letter-spacing: -.078em; font-weight: 550; }
+.section-heading { font-size: clamp(2.6rem, 5.6vw, 5.25rem); line-height: .95; letter-spacing: -.07em; font-weight: 530; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
