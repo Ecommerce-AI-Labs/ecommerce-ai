@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -133,6 +133,49 @@ def generate_report(
         "report_type": report.report_type,
         "result": report.result,
         "created_at": report.created_at,
+    }
+
+
+
+@router.get("")
+def list_reports(
+    business_id: int = Query(gt=0),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    access = require_business_access(
+        business_id=business_id,
+        user=user,
+        db=db,
+    )
+    ensure_business_permission(access, "view_reports")
+
+    query = db.query(ReportDB).filter(ReportDB.business_id == business_id)
+    total = query.count()
+    rows = (
+        query.order_by(ReportDB.created_at.desc(), ReportDB.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return {
+        "reports": [
+            {
+                "id": row.id,
+                "business_id": row.business_id,
+                "status": row.status,
+                "title": row.title,
+                "report_type": row.report_type,
+                "created_at": row.created_at,
+                "completed_at": row.completed_at,
+            }
+            for row in rows
+        ],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
     }
 
 

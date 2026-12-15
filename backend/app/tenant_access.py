@@ -14,6 +14,7 @@ from app.saas_models import (
     BusinessMembershipDB,
     StoreDB,
 )
+from app.feature_models import AgencyStaffDB, AgencyStaffAssignmentDB
 
 
 # ============================================================
@@ -52,6 +53,7 @@ ROLE_PERMISSIONS = {
         "manage_alerts",
         "manage_schedules",
         "manage_webhooks",
+        "manage_marketing_budgets",
     },
     "admin": {
         "view_business",
@@ -64,6 +66,7 @@ ROLE_PERMISSIONS = {
         "manage_alerts",
         "manage_schedules",
         "manage_webhooks",
+        "manage_marketing_budgets",
     },
     "manager": {
         "view_business",
@@ -72,6 +75,7 @@ ROLE_PERMISSIONS = {
         "view_reports",
         "manage_alerts",
         "manage_schedules",
+        "manage_marketing_budgets",
     },
     "viewer": {
         "view_business",
@@ -245,10 +249,54 @@ def require_business_access(
             detail="Invalid agency access level",
         )
 
+    # Staff access is delegated by an agency owner. A delegated row must never
+    # outlive the owner's approved client relationship, staff membership, or
+    # explicit client assignment. The delegated row alone is not sufficient.
+    staff = (
+        db.query(AgencyStaffDB)
+        .filter(
+            AgencyStaffDB.staff_user_id == user_id,
+            AgencyStaffDB.agency_owner_user_id == agency.approved_by,
+        )
+        .first()
+    )
+    if staff is not None:
+        if staff.status != "active":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Agency staff access is inactive",
+            )
+        assignment = (
+            db.query(AgencyStaffAssignmentDB)
+            .filter(
+                AgencyStaffAssignmentDB.staff_id == staff.id,
+                AgencyStaffAssignmentDB.business_id == business_id,
+            )
+            .first()
+        )
+        principal_access = _get_approved_agency_access(
+            db=db,
+            business_id=business_id,
+            user_id=staff.agency_owner_user_id,
+        )
+        if assignment is None or principal_access is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Agency staff is not assigned to this approved client",
+            )
+        if assignment.access_level not in AGENCY_ACCESS_LEVELS:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Invalid delegated agency access level",
+            )
+        effective_role = assignment.access_level
+    else:
+        effective_role = agency.access_level
+
     return {
         "business_id": business_id,
         "user_id": user_id,
-        "role": agency.access_level,
+        "role": effective_role,
         "is_agency_access": True,
         "membership_id": None,
     }

@@ -5,12 +5,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
-  Activity, AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, Bell, Bot,
+  Activity, Clock3, ClipboardList, AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, Bell, Bot, Cpu, CalendarClock, FileClock, Webhook, Target, Link2, Lightbulb, BellRing,
   Boxes, BriefcaseBusiness, Building2, Check, ChevronDown, ChevronLeft,
   ChevronRight, Command, CreditCard, FileBarChart2, Gauge, HelpCircle,
-  Home, LayoutDashboard, LockKeyhole, LogOut, Menu, MessageSquareText,
-  Package, PanelLeftClose, PanelLeftOpen, Search, Settings2, ShoppingBag,
-  Sparkles, Store, TrendingUp, Users, X, Zap,
+  Home, LayoutDashboard, LockKeyhole, LogOut, Menu, MessageSquareText, FileCheck2,
+  Package, PackageSearch, PanelLeftClose, PanelLeftOpen, Search, Settings2, ShoppingBag,
+  Sparkles, Store, TrendingUp, Users, X, Zap, Wallet,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Logo } from "@/components/logo";
@@ -26,25 +26,54 @@ type NavItem = { label: string; href: string; feature?: string; icon: LucideIcon
 const groups: { title: string; items: NavItem[] }[] = [
   { title: "Analytics", items: [
     { label: "Overview", href: "/dashboard", feature: "main_dashboard", icon: Home },
+    { label: "Client portal", href: "/dashboard/client-portal", icon: BriefcaseBusiness },
     { label: "Revenue & profit", href: "/dashboard/revenue", feature: "revenue_profit_analytics", icon: TrendingUp },
+    { label: "Profitability intelligence", href: "/dashboard/profitability", feature: "revenue_profit_analytics", icon: Activity },
     { label: "Products", href: "/dashboard/products", feature: "product_analytics", icon: Package },
+    { label: "Product & inventory intelligence", href: "/dashboard/product-inventory", feature: "inventory_management", icon: PackageSearch },
     { label: "Customers", href: "/dashboard/customers", feature: "customer_analytics", icon: Users },
+    { label: "Customer intelligence", href: "/dashboard/customer-intelligence", feature: "customer_analytics", icon: Users },
+    { label: "Sales & order intelligence", href: "/dashboard/sales-intelligence", feature: "sales_tracking", icon: ShoppingBag },
+    { label: "Multi-store intelligence", href: "/dashboard/agency-intelligence", feature: "agency_analytics", icon: Building2 },
+    { label: "Client portfolio", href: "/dashboard/client-portfolio", feature: "agency_analytics", icon: BriefcaseBusiness },
+    { label: "Agency performance", href: "/dashboard/agency-performance", feature: "agency_analytics", icon: BarChart3 },
+    { label: "Client onboarding", href: "/dashboard/client-onboarding", feature: "agency_analytics", icon: Users },
+    { label: "Agency team", href: "/dashboard/agency-team", feature: "agency_analytics", icon: Users },
+    { label: "Client operations", href: "/dashboard/agency-operations", feature: "agency_analytics", icon: ClipboardList },
+    { label: "Projects & time", href: "/dashboard/agency-projects", feature: "agency_analytics", icon: Clock3 },
+    { label: "Billing & invoices", href: "/dashboard/agency-billing", feature: "agency_analytics", icon: Wallet },
+    { label: "Client communication", href: "/dashboard/agency-messages", feature: "agency_analytics", icon: MessageSquareText },
+    { label: "Deliverables & approvals", href: "/dashboard/agency-deliverables", feature: "agency_analytics", icon: FileCheck2 },
     { label: "Financial", href: "/dashboard/finance", feature: "financial_analytics", icon: CreditCard },
     { label: "Marketing", href: "/dashboard/marketing", feature: "marketing_advertising_analytics", icon: Activity },
+    { label: "Campaign intelligence", href: "/dashboard/campaign-intelligence", feature: "marketing_advertising_analytics", icon: Target },
+    { label: "Attribution & acquisition", href: "/dashboard/attribution", feature: "marketing_advertising_analytics", icon: Link2 },
+    { label: "Marketing optimization", href: "/dashboard/marketing-optimization", feature: "marketing_advertising_analytics", icon: Lightbulb },
+    { label: "Marketing automation", href: "/dashboard/marketing-automation", feature: "marketing_advertising_analytics", icon: BellRing },
+    { label: "Marketing intelligence AI", href: "/dashboard/marketing-ai", feature: "marketing_advertising_analytics", icon: Sparkles },
+    { label: "Marketing reports", href: "/dashboard/marketing-reports", feature: "marketing_advertising_analytics", icon: FileBarChart2 },
+    { label: "Marketing report schedules", href: "/dashboard/scheduled-reports", feature: "marketing_advertising_analytics", icon: CalendarClock },
+    { label: "Marketing budgets", href: "/dashboard/marketing-budgets", feature: "marketing_advertising_analytics", icon: Wallet },
+    { label: "Budget allocation intelligence", href: "/dashboard/marketing-budget-optimization", feature: "marketing_advertising_analytics", icon: Sparkles },
     { label: "Sales tracking", href: "/dashboard/sales", feature: "sales_tracking", icon: ShoppingBag },
     { label: "Customer behaviour", href: "/dashboard/behaviour", feature: "customer_behaviour_analysis", icon: Gauge },
   ] },
   { title: "AI", items: [
     { label: "Business assistant", href: "/dashboard/ai", feature: "ai_business_assistant", icon: Bot },
+    { label: "AI model settings", href: "/dashboard/ai-models", icon: Cpu },
     { label: "What’s coming", href: "/dashboard/roadmap", icon: Sparkles },
     { label: "Forecasting", href: "/dashboard/forecast", feature: "revenue_profit_forecasting", icon: TrendingUp },
     { label: "Reports", href: "/dashboard/reports", feature: "business_performance_reports", icon: FileBarChart2 },
+    { label: "Scheduled reports", href: "/dashboard/scheduled-reports", feature: "business_performance_reports", icon: CalendarClock },
+    { label: "Report history", href: "/dashboard/report-history", feature: "business_performance_reports", icon: FileClock },
+    { label: "Webhooks", href: "/dashboard/webhooks", feature: "settings_account_management", icon: Webhook },
     { label: "Automated insights", href: "/dashboard/insights", feature: "automated_insights", icon: Sparkles },
     { label: "Predictions", href: "/dashboard/predictions", feature: "revenue_predictions", icon: Zap },
   ] },
   { title: "Operations", items: [
     { label: "Inventory", href: "/dashboard/inventory", feature: "inventory_management", icon: Boxes },
     { label: "Alerts", href: "/dashboard/alerts", feature: "alerts_notifications", icon: Bell },
+    { label: "Notifications & activity", href: "/dashboard/notifications", icon: Bell },
     { label: "Integrations", href: "/dashboard/integrations", feature: "settings_account_management", icon: Building2 },
     { label: "Stores", href: "/dashboard/stores", feature: "multi_store_dashboard", icon: Store },
     { label: "Team", href: "/dashboard/team", feature: "user_team_management", icon: Users },
@@ -199,7 +228,7 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<{ role: "user" | "assistant"; text: string }[]>([
-    { role: "assistant", text: "Good morning, Alex. Revenue is pacing 12.8% ahead of last week, and returning customers are driving the lift. What would you like to dig into?" },
+    { role: "assistant", text: "I’m AgencyGrid AI. Ask me a question, and I’ll work from the information you provide and tell you when more business data is needed." },
   ]);
   const send = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -208,13 +237,15 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
     setMessages((current) => [...current, { role: "user", text: prompt }]);
     setMessage("");
     setLoading(true);
-    let answer = "Revenue is up 12.8% this week. Returning customers are driving the lift, and the Everyday Tote has just 6 days of stock cover.";
     try {
-      const response = await fetch("/api/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: prompt }) });
-      if (response.ok) { const data = await response.json() as { answer?: string }; answer = data.answer ?? answer; }
-    } catch { /* Keep the helpful sample response. */ }
-    setMessages((current) => [...current, { role: "assistant", text: answer }]);
-    setLoading(false);
+      const history = [...messages, { role: "user" as const, text: prompt }].slice(-30).map((item) => ({ role: item.role, content: item.text }));
+      const response = await fetch("/api/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history }) });
+      const data = await response.json() as { answer?: string; error?: string; detail?: string };
+      if (!response.ok) throw new Error(data.detail ?? data.error ?? "The assistant could not complete that request.");
+      setMessages((current) => [...current, { role: "assistant", text: data.answer ?? "The provider returned an empty response." }]);
+    } catch (error) {
+      setMessages((current) => [...current, { role: "assistant", text: error instanceof Error ? error.message : "The assistant is unavailable. Please try again." }]);
+    } finally { setLoading(false); }
   };
   return <>
     <div className="flex h-[68px] items-center justify-between border-b border-line px-5"><div className="flex items-center gap-3"><span className="grid h-9 w-9 place-items-center rounded-xl bg-ink text-white"><Sparkles size={16} /></span><span><span className="block text-xs font-semibold">Agency Grid assistant</span><span className="mt-0.5 block text-[9px] text-muted">Your business, in context</span></span></div><button onClick={onClose} aria-label="Close assistant" className="grid h-8 w-8 place-items-center rounded-lg transition hover:bg-soft"><X size={15} /></button></div>

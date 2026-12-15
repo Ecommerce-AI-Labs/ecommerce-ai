@@ -138,3 +138,38 @@ def mark_read(
         "status": "read",
         "id": row.id,
     }
+
+
+@router.post("/read-all")
+def mark_all_read(
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Mark all currently accessible notifications for this user as read."""
+    user_id = str(user["sub"])
+    rows = (
+        db.query(NotificationDB)
+        .filter(
+            NotificationDB.user_id == user_id,
+            NotificationDB.read_at.is_(None),
+        )
+        .all()
+    )
+    now = datetime.utcnow()
+    updated = 0
+    checked_businesses: dict[int, bool] = {}
+    for row in rows:
+        if row.business_id not in checked_businesses:
+            try:
+                require_business_access(
+                    business_id=row.business_id, user=user, db=db
+                )
+                checked_businesses[row.business_id] = True
+            except HTTPException:
+                checked_businesses[row.business_id] = False
+        if checked_businesses[row.business_id]:
+            row.read_at = now
+            updated += 1
+    if updated:
+        db.commit()
+    return {"status": "read", "updated": updated}

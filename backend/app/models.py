@@ -361,6 +361,20 @@ class ShopifyOrder(Base):
         nullable=True,
     )
 
+    # Shopify's order-level landing/referrer data is useful for
+    # directional acquisition reporting, but is not a full session trail.
+    landing_page_url = Column(String, nullable=True)
+    referring_site = Column(String, nullable=True)
+    source_name = Column(String, nullable=True)
+    utm_source = Column(String, nullable=True, index=True)
+    utm_medium = Column(String, nullable=True)
+    utm_campaign = Column(String, nullable=True, index=True)
+    utm_content = Column(String, nullable=True)
+    utm_term = Column(String, nullable=True)
+    attribution_data = Column(JSON, nullable=True)
+    customer_order_index = Column(Integer, nullable=True)
+    customer_journey_ready = Column(Integer, nullable=True)
+
 
 # ============================================================
 # SHOPIFY CUSTOMERS

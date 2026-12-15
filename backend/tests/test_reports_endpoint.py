@@ -283,3 +283,31 @@ def test_reports_rejects_user_without_report_access(
     )
 
     assert response.status_code == 403
+
+
+def test_reports_lists_business_history_with_pagination(
+    report_client, test_db, report_business
+):
+    first = add_report(test_db, report_business.id)
+    second = add_report(test_db, report_business.id)
+
+    response = report_client.get(
+        f"/reports?business_id={report_business.id}&limit=1&offset=0"
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total"] == 2
+    assert payload["limit"] == 1
+    assert len(payload["reports"]) == 1
+    assert payload["reports"][0]["id"] == second.id
+    assert "result" not in payload["reports"][0]
+
+
+def test_reports_history_requires_business_access(report_client, test_db):
+    business = BusinessDB(name="Private history", created_by="another-user")
+    test_db.add(business)
+    test_db.commit()
+
+    response = report_client.get(f"/reports?business_id={business.id}")
+    assert response.status_code == 403

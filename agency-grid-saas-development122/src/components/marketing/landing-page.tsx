@@ -50,17 +50,12 @@ function DemoChat() {
     if (!question.trim() || loading) return;
     setAsked(true);
     setLoading(true);
-    try {
-      const response = await fetch("/api/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: question }) });
-      if (response.ok) {
-        const data = await response.json() as { answer?: string };
-        if (data.answer) setAnswer(data.answer);
-      }
-    } catch {
-      toast({ title: "Preview response", description: "Showing a sample answer using your demo store data.", tone: "default" });
-    } finally {
+    // The public landing-page assistant is a self-contained product preview.
+    // Live provider calls are available only inside an authenticated workspace.
+    window.setTimeout(() => {
       setLoading(false);
-    }
+      toast({ title: "Preview response", description: "This example uses illustrative store data. Sign in to use your configured AI provider.", tone: "default" });
+    }, 350);
   };
 
   return (
@@ -70,13 +65,13 @@ function DemoChat() {
         <div>
           <span className="inline-flex items-center gap-2 rounded-full border border-white/15 px-3 py-1.5 text-[10px] font-medium text-white/60"><span className="h-1.5 w-1.5 rounded-full bg-white" /> Ask Agency Grid</span>
           <h3 className="mt-6 max-w-md text-4xl font-medium leading-[.98] tracking-[-.07em] sm:text-5xl">From “what happened?” to “here’s what to do.”</h3>
-          <p className="mt-5 max-w-sm text-sm leading-6 text-white/50">Ask a question in plain language. Get an answer grounded in your store’s actual performance.</p>
+          <p className="mt-5 max-w-sm text-sm leading-6 text-white/50">Preview how natural-language business analysis works with illustrative store data.</p>
           <div className="mt-8 flex flex-wrap gap-2">
             {["Why did profit move?", "What should I restock?", "Show repeat customer trends"].map((prompt) => <button key={prompt} onClick={() => setQuestion(prompt)} className="rounded-full border border-white/15 px-3 py-2 text-[10px] text-white/65 transition hover:border-white/50 hover:bg-white/[.07]">{prompt}</button>)}
           </div>
         </div>
         <div className="rounded-[20px] border border-white/10 bg-[#1b1b1b]/90 p-4 sm:p-5">
-          <div className="flex items-center justify-between border-b border-white/10 pb-4"><div className="flex items-center gap-2.5"><span className="grid h-8 w-8 place-items-center rounded-xl bg-white text-ink"><Sparkles size={15} /></span><span><span className="block text-xs font-semibold">Business assistant</span><span className="mt-0.5 block text-[9px] text-white/45">Knows your store context</span></span></div><span className="rounded-full border border-white/10 px-2.5 py-1 text-[9px] text-white/45">Preview</span></div>
+          <div className="flex items-center justify-between border-b border-white/10 pb-4"><div className="flex items-center gap-2.5"><span className="grid h-8 w-8 place-items-center rounded-xl bg-white text-ink"><Sparkles size={15} /></span><span><span className="block text-xs font-semibold">Business assistant</span><span className="mt-0.5 block text-[9px] text-white/45">Illustrative store context</span></span></div><span className="rounded-full border border-white/10 px-2.5 py-1 text-[9px] text-white/45">Preview</span></div>
           <div className="mt-5 min-h-[178px] space-y-4">
             <div className="ml-auto max-w-[88%] rounded-2xl rounded-br-sm bg-white px-4 py-3 text-xs leading-5 text-ink">{asked ? question : "How is the business looking this week?"}</div>
             <div className="flex items-start gap-2.5"><span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-lg border border-white/15 text-white/70"><Sparkles size={12} /></span><div className="max-w-[92%] pt-1 text-xs leading-6 text-white/75">{loading ? <span className="inline-flex gap-1.5" aria-label="Agency Grid is thinking">{[0, 1, 2].map((item) => <motion.i key={item} className="h-1.5 w-1.5 rounded-full bg-white/60" animate={{ y: [0, -4, 0], opacity: [.35, 1, .35] }} transition={{ duration: .7, delay: item * .12, repeat: Infinity }} />)}</span> : answer}</div></div>

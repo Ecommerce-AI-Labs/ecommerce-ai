@@ -184,17 +184,18 @@ def test_summary_change_is_none_without_prior_data(
 
 
 def _due_schedule(db, business_id, frequency="daily", **extra):
-    schedule = ReportScheduleDB(
-        business_id=business_id,
-        created_by="owner-1",
-        title="Daily numbers",
-        report_type="business_summary",
-        parameters={"period_days": 1},
-        frequency=frequency,
-        next_run_at=datetime(2026, 6, 15, 6, 0),
-        is_active=True,
-        **extra,
-    )
+    values = {
+        "business_id": business_id,
+        "created_by": "owner-1",
+        "title": "Daily numbers",
+        "report_type": "business_summary",
+        "parameters": {"period_days": 1},
+        "frequency": frequency,
+        "next_run_at": datetime(2026, 6, 15, 6, 0),
+        "is_active": True,
+    }
+    values.update(extra)
+    schedule = ReportScheduleDB(**values)
     db.add(schedule)
     db.commit()
     db.refresh(schedule)
@@ -308,3 +309,170 @@ def test_inactive_business_is_skipped(seed_business, test_db):
 
     assert results[0]["status"] == "skipped"
     assert test_db.query(ReportDB).count() == 0
+
+
+def test_schedule_accepts_all_implemented_report_types(make_client, seed_business):
+    business = seed_business()
+    client = _client(make_client)
+    base = f"/businesses/{business.id}/report-schedules"
+
+    cases = [
+        ("sales_performance", {"period_days": 30}),
+        ("inventory_snapshot", {"low_stock_threshold": 8}),
+        ("customer_insights", {}),
+    ]
+    for report_type, parameters in cases:
+        response = client.post(base, json=_body(report_type=report_type, parameters=parameters))
+        assert response.status_code == 201, response.text
+        assert response.json()["report_type"] == report_type
+        assert response.json()["parameters"] == parameters
+
+
+def test_inventory_snapshot_report(seed_business, seed_store, test_db):
+    from app.models import ShopifyProduct
+    from app.services.schedules import build_inventory_snapshot
+
+    business = seed_business()
+    store = seed_store(business.id)
+    test_db.add_all([
+        ShopifyProduct(store_id=store.id, shopify_id="p-1", title="Out of stock", total_inventory=0),
+        ShopifyProduct(store_id=store.id, shopify_id="p-2", title="Low stock", total_inventory=3),
+        ShopifyProduct(store_id=store.id, shopify_id="p-3", title="Healthy stock", total_inventory=20),
+        ShopifyProduct(store_id=store.id, shopify_id="p-4", title="Untracked", total_inventory=None),
+    ])
+    test_db.commit()
+
+    report = build_inventory_snapshot(test_db, business.id, low_stock_threshold=5)
+    assert report["product_count"] == 4
+    assert report["tracked_product_count"] == 3
+    assert report["untracked_product_count"] == 1
+    assert report["out_of_stock_count"] == 1
+    assert report["low_stock_count"] == 1
+    assert report["total_units_on_hand"] == 23
+
+
+def test_customer_insights_report_aggregates_without_exposing_pii(seed_business, seed_store, test_db):
+    from app.models import ShopifyCustomer
+    from app.services.schedules import build_customer_insights
+
+    business = seed_business()
+    store = seed_store(business.id)
+    test_db.add_all([
+        ShopifyCustomer(store_id=store.id, shopify_id="c-1", email="private1@example.com", number_of_orders=3, amount_spent=120.0),
+        ShopifyCustomer(store_id=store.id, shopify_id="c-2", email="private2@example.com", number_of_orders=1, amount_spent=30.0),
+    ])
+    test_db.commit()
+
+    report = build_customer_insights(test_db, business.id)
+    assert report["customer_count"] == 2
+    assert report["repeat_customer_count"] == 1
+    assert report["repeat_customer_rate_pct"] == 50.0
+    assert report["total_customer_lifetime_value"] == 150.0
+    assert report["average_customer_lifetime_value"] == 75.0
+    assert "email" not in report
+
+
+def test_due_inventory_schedule_generates_report(seed_business, seed_store, test_db):
+    from app.models import ShopifyProduct
+
+    business = seed_business()
+    store = seed_store(business.id)
+    test_db.add(ShopifyProduct(store_id=store.id, shopify_id="inventory-1", title="Low stock item", total_inventory=2))
+    test_db.commit()
+    schedule = _due_schedule(test_db, business.id, report_type="inventory_snapshot", parameters={"low_stock_threshold": 5})
+
+    result = run_due_schedules(test_db, datetime(2026, 6, 15, 7, 0))
+    assert result[0]["status"] == "completed"
+    report = test_db.query(ReportDB).one()
+    assert report.result["report_type"] == "inventory_snapshot"
+    assert report.result["low_stock_count"] == 1
+    test_db.refresh(schedule)
+    assert schedule.last_status == "completed"
+
+
+def test_due_customer_schedule_generates_aggregated_report(seed_business, seed_store, test_db):
+    from app.models import ShopifyCustomer
+
+    business = seed_business()
+    store = seed_store(business.id)
+    test_db.add(ShopifyCustomer(store_id=store.id, shopify_id="customer-1", email="private@example.com", number_of_orders=2, amount_spent=90))
+    test_db.commit()
+    _due_schedule(test_db, business.id, report_type="customer_insights", parameters={})
+
+    result = run_due_schedules(test_db, datetime(2026, 6, 15, 7, 0))
+    assert result[0]["status"] == "completed"
+    report = test_db.query(ReportDB).one()
+    assert report.result["repeat_customer_count"] == 1
+    assert "email" not in report.result
+
+
+def test_failed_schedule_persists_failed_report_history(seed_business, test_db, monkeypatch):
+    business = seed_business()
+    schedule = _due_schedule(test_db, business.id)
+
+    import app.services.schedules as svc
+    monkeypatch.setattr(svc, "build_business_summary", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("private detail")))
+
+    result = run_due_schedules(test_db, datetime(2026, 6, 15, 7, 0))
+    report = test_db.query(ReportDB).one()
+    assert result[0]["status"] == "failed"
+    assert report.status == "failed"
+    assert report.result == {"error": "Report generation failed", "error_type": "RuntimeError"}
+    test_db.refresh(schedule)
+    assert schedule.last_status == "failed"
+
+
+def test_completed_schedule_dispatches_report_completed_event(seed_business, seed_store, test_db):
+    business = seed_business()
+    _due_schedule(test_db, business.id)
+    delivered = []
+
+    def dispatch(db, business_id, event, data):
+        delivered.append((business_id, event, data))
+        return 2
+
+    result = run_due_schedules(test_db, datetime(2026, 6, 15, 7, 0), dispatch_event=dispatch)
+    assert delivered[0][0] == business.id
+    assert delivered[0][1] == "report.completed"
+    assert delivered[0][2]["report_id"] == test_db.query(ReportDB).one().id
+    assert any(item["status"] == "delivered" and item["webhooks_delivered"] == 2 for item in result)
+
+
+def test_marketing_attribution_schedule_validation_and_execution(
+    make_client, seed_business, seed_store, test_db
+):
+    from app.services.schedules import build_scheduled_report
+
+    business = seed_business()
+    store = seed_store(business.id)
+    now = datetime(2026, 6, 15, 7, 0)
+    order = ShopifyOrder(
+        store_id=store.id, shopify_id=f"marketing-{uuid.uuid4().hex}",
+        order_name="#M1", created_at=now - timedelta(days=1),
+        total_price=125.50, currency="USD", utm_source="newsletter",
+        utm_medium="email", utm_campaign="summer_launch",
+    )
+    test_db.add(order)
+    test_db.commit()
+
+    client = _client(make_client)
+    url = f"/businesses/{business.id}/report-schedules"
+    created = client.post(url, json=_body(
+        report_type="marketing_attribution_summary",
+        parameters={"period_days": 30},
+    ))
+    assert created.status_code == 201
+    assert created.json()["parameters"] == {"period_days": 30}
+
+    schedule = test_db.get(ReportScheduleDB, created.json()["id"])
+    report = build_scheduled_report(test_db, schedule, now)
+    assert report["totals_by_currency"]["USD"] == {"orders": 1, "revenue": 125.5}
+    assert report["campaigns"][0]["source"] == "newsletter"
+    assert report["campaigns"][0]["campaign"] == "summer_launch"
+    assert any("Advertising spend" in x for x in report["limitations"])
+
+    invalid = client.post(url, json=_body(
+        report_type="marketing_attribution_summary",
+        parameters={"period_days": 500},
+    ))
+    assert invalid.status_code == 422

@@ -9,6 +9,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base
 from app import saas_models
+from app.feature_models import AgencyStaffDB, AgencyStaffInviteDB, AgencyStaffAssignmentDB
 from app.routers import businesses
 from app.security import get_current_user
 
@@ -28,6 +29,9 @@ def test_db():
     )
 
     Base.metadata.create_all(bind=engine)
+    AgencyStaffInviteDB.__table__.create(bind=engine, checkfirst=True)
+    AgencyStaffDB.__table__.create(bind=engine, checkfirst=True)
+    AgencyStaffAssignmentDB.__table__.create(bind=engine, checkfirst=True)
 
     db = TestingSessionLocal()
 
@@ -74,6 +78,9 @@ from app.feature_models import (  # noqa: E402,F401  (registers tables)
     InboundWebhookEventDB,
     ReportScheduleDB,
     WebhookEndpointDB,
+    AgencyStaffDB,
+    AgencyStaffInviteDB,
+    AgencyStaffAssignmentDB,
 )
 from app.saas_models import BusinessDB, BusinessMembershipDB, StoreDB  # noqa: E402
 from app.tenant_access import get_db_session  # noqa: E402

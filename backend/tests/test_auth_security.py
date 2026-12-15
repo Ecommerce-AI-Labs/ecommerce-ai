@@ -13,6 +13,7 @@ from app.security import (
     SUPABASE_AUDIENCE,
     decode_supabase_token,
     get_current_user,
+    require_role,
 )
 
 
@@ -194,3 +195,49 @@ def test_auth_me_rejects_missing_token():
         response = client.get("/auth/me")
 
     assert response.status_code == 401
+
+
+def test_oversized_access_token_is_rejected_before_jwt_parsing():
+    with pytest.raises(HTTPException) as exc:
+        decode_supabase_token("x" * 16_385)
+    assert exc.value.status_code == 401
+
+
+def test_global_role_requires_server_controlled_app_metadata():
+    app = FastAPI()
+
+    @app.get("/admin")
+    def admin(user=__import__("fastapi").Depends(require_role("admin"))):
+        return {"id": user["sub"]}
+
+    app.dependency_overrides[get_current_user] = lambda: {
+        "sub": "ordinary-user",
+        "role": "admin",  # Supabase API role is not an app privilege.
+        "user_metadata": {"role": "admin"},  # User-editable.
+        "app_metadata": {},
+    }
+
+    with TestClient(app) as client:
+        response = client.get("/admin")
+
+    assert response.status_code == 403
+
+
+def test_global_role_accepts_server_controlled_app_metadata():
+    app = FastAPI()
+
+    @app.get("/admin")
+    def admin(user=__import__("fastapi").Depends(require_role("admin"))):
+        return {"id": user["sub"]}
+
+    app.dependency_overrides[get_current_user] = lambda: {
+        "sub": "trusted-admin",
+        "role": "authenticated",
+        "app_metadata": {"role": "admin"},
+    }
+
+    with TestClient(app) as client:
+        response = client.get("/admin")
+
+    assert response.status_code == 200
+    assert response.json() == {"id": "trusted-admin"}

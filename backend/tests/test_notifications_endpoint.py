@@ -322,3 +322,17 @@ def test_notifications_reject_invalid_limit(
     )
 
     assert response.status_code == 422
+
+
+def test_notifications_mark_all_read_only_for_accessible_businesses(
+    notification_client, notification_business, test_db,
+):
+    first = create_notification(test_db, notification_business.id, title="First")
+    second = create_notification(test_db, notification_business.id, title="Second")
+    response = notification_client.post("/notifications/read-all")
+    assert response.status_code == 200
+    assert response.json()["updated"] == 2
+    test_db.refresh(first)
+    test_db.refresh(second)
+    assert first.read_at is not None
+    assert second.read_at is not None

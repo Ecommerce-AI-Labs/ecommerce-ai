@@ -68,3 +68,15 @@ Edit `src/config/brand.ts` to change the exact brand name, tagline, support emai
 ## Validation
 
 The app is built for the Next.js App Router. Run `npx next typegen`, `npm exec tsc -- --noEmit --pretty false`, and `npm run build` to validate before deployment.
+
+## AI model settings (Phase 4 UI)
+
+The dashboard includes **AI → AI model settings**. It uses the FastAPI provider endpoints through a same-origin Next.js proxy, forwarding the signed-in Supabase access token server-side.
+
+Set `AGENCYGRID_BACKEND_URL` in the Next.js server environment to the FastAPI base URL (for local development, `http://127.0.0.1:8000`). Do not prefix this variable with `NEXT_PUBLIC_`. Start FastAPI and Next.js, sign in, then open `/dashboard/ai-models`. Choose a provider, discover models, select or enter the model ID, test the saved connection, and use **Save & activate**.
+
+For Ollama on the same machine as FastAPI, use `http://127.0.0.1:11434`. If FastAPI runs on another computer or in the cloud, `127.0.0.1` points to that server, not the PC running Ollama; configure a secure, authenticated network route instead. Do not expose Ollama directly to the public internet.
+
+### Live AI chat routing
+
+Authenticated dashboard chat requests are forwarded by the Next.js server to `POST /ai/providers/chat`. The backend resolves the signed-in user's saved provider, endpoint, model, and encrypted API key; credentials are never sent to the browser. Requests include up to 30 recent user/assistant turns, and the backend rejects invalid roles or requests without a saved model. The public landing-page assistant remains an illustrative, non-authenticated product preview.

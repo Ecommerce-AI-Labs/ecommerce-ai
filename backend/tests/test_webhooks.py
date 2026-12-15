@@ -490,3 +490,23 @@ def test_privacy_topics_notify_admins(shopify_client, seed_business, seed_store,
 
     notification = test_db.query(NotificationDB).one()
     assert notification.category == "privacy"
+
+
+def test_commerce_webhook_creates_safe_activity_notifications(
+    shopify_client, seed_business, seed_store, test_db
+):
+    business = seed_business(members={"manager-1": "manager", "viewer-1": "viewer"})
+    seed_store(business.id, domain=SHOP)
+
+    response = _post(
+        shopify_client,
+        body=b'{"id":987,"email":"customer@example.com","total_price":"42.00"}',
+        topic="orders/create",
+        webhook_id="order-event-1",
+    )
+
+    assert response.json()["status"] == "processed"
+    rows = test_db.query(NotificationDB).filter_by(business_id=business.id).all()
+    assert {row.user_id for row in rows} == {"owner-1", "manager-1"}
+    assert all("customer@example.com" not in row.message for row in rows)
+    assert all(row.metadata_json["topic"] == "orders/create" for row in rows)

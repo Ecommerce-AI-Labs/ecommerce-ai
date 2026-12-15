@@ -72,6 +72,32 @@ class Settings:
             "FRONTEND_URL",
             "http://localhost:3000",
         ).rstrip("/")
+        configured_frontends = os.getenv("FRONTEND_URLS", "")
+        frontend_origins = [self.frontend_url, *configured_frontends.split(",")]
+        if self.environment == "development":
+            frontend_origins.append("http://127.0.0.1:3000")
+        self.frontend_origins = tuple(dict.fromkeys(
+            origin.strip().rstrip("/")
+            for origin in frontend_origins
+            if origin.strip()
+        ))
+
+        try:
+            self.max_request_body_bytes = int(
+                os.getenv("MAX_REQUEST_BODY_BYTES", str(25 * 1024 * 1024))
+            )
+        except ValueError as exc:
+            raise ValueError("MAX_REQUEST_BODY_BYTES must be an integer") from exc
+        if self.max_request_body_bytes < 1024:
+            raise ValueError("MAX_REQUEST_BODY_BYTES must be at least 1024")
+
+        try:
+            self.api_rate_limit_per_minute = int(os.getenv("API_RATE_LIMIT_PER_MINUTE", "300"))
+            self.auth_rate_limit_per_minute = int(os.getenv("AUTH_RATE_LIMIT_PER_MINUTE", "10"))
+        except ValueError as exc:
+            raise ValueError("API and authentication rate limits must be integers") from exc
+        if self.api_rate_limit_per_minute < 1 or self.auth_rate_limit_per_minute < 1:
+            raise ValueError("API and authentication rate limits must be positive")
 
         # Stripe
         self.stripe_secret_key = os.getenv(

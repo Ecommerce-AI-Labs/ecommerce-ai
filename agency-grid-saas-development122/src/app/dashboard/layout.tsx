@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
+import { LiveUpdates } from "@/components/dashboard/live-updates";
 import { EntitlementsProvider } from "@/hooks/use-entitlements";
 import { getEntitlementsForUser } from "@/lib/entitlements";
 import { createClient } from "@/lib/supabase/server";
@@ -18,5 +19,5 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     }
   }
   const entitlements = await getEntitlementsForUser(userId);
-  return <EntitlementsProvider initialPlanKey={entitlements.planKey}><DashboardShell user={{ name, email }} initialPlanKey={entitlements.planKey}>{children}</DashboardShell></EntitlementsProvider>;
+  return <EntitlementsProvider initialPlanKey={entitlements.planKey}><DashboardShell user={{ name, email }} initialPlanKey={entitlements.planKey}>{children}</DashboardShell><LiveUpdates /></EntitlementsProvider>;
 }

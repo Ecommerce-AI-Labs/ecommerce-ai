@@ -129,3 +129,10 @@ def test_job_runner_skips_inactive_business_rules(
     ).json()
 
     assert body["alerts"]["rules_evaluated"] == 0
+
+
+def test_job_runner_rejects_oversized_token(jobs_client):
+    response = jobs_client.post(
+        "/jobs/run-due", headers={"X-Job-Token": "x" * 513}
+    )
+    assert response.status_code == 401

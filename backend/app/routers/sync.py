@@ -216,6 +216,37 @@ query Orders($first: Int!, $after: String) {
             id
             name
             createdAt
+            landingPageUrl
+            referrerUrl
+            sourceName
+            customerJourneySummary {
+                customerOrderIndex
+                ready
+                firstVisit {
+                    landingPage
+                    referrerUrl
+                    source
+                    utmParameters {
+                        source
+                        medium
+                        campaign
+                        content
+                        term
+                    }
+                }
+                lastVisit {
+                    landingPage
+                    referrerUrl
+                    source
+                    utmParameters {
+                        source
+                        medium
+                        campaign
+                        content
+                        term
+                    }
+                }
+            }
             totalPriceSet {
                 shopMoney {
                     amount
@@ -610,6 +641,27 @@ def save_orders(
         row.customer_name = customer_name or None
         row.customer_email = customer.get("email")
         row.line_items = line_items
+        journey = item.get("customerJourneySummary") or {}
+        first_visit = journey.get("firstVisit") or {}
+        last_visit = journey.get("lastVisit") or {}
+        # Prefer Shopify's journey data when available; fall back to order
+        # landing/referrer fields. Preserve both touches separately.
+        last_utm = last_visit.get("utmParameters") or {}
+        row.landing_page_url = (item.get("landingPageUrl") or last_visit.get("landingPage") or None)
+        row.referring_site = (item.get("referrerUrl") or last_visit.get("referrerUrl") or None)
+        row.source_name = item.get("sourceName") or last_visit.get("source") or None
+        row.utm_source = last_utm.get("source") or None
+        row.utm_medium = last_utm.get("medium") or None
+        row.utm_campaign = last_utm.get("campaign") or None
+        row.utm_content = last_utm.get("content") or None
+        row.utm_term = last_utm.get("term") or None
+        row.customer_order_index = journey.get("customerOrderIndex") if journey.get("ready") is True else None
+        row.customer_journey_ready = 1 if journey.get("ready") is True else (0 if journey.get("ready") is False else None)
+        row.attribution_data = {
+            "first_touch": first_visit or None,
+            "last_touch": last_visit or None,
+            "capture_method": "shopify_customer_journey" if journey else "shopify_order_landing_fields",
+        } if (journey or row.landing_page_url or row.referring_site or row.source_name) else None
 
         saved += 1
 
