@@ -1,5 +1,6 @@
 import json
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -7,7 +8,11 @@ from sqlalchemy.orm import Session
 from app.database import SessionLocal
 from app.security import get_current_user
 from app.saas_models import IntegrationConnectionDB
-from app.services.encryption import encrypt_secret
+from app.integrations.klaviyo import KlaviyoClient
+from app.integrations.registry import PROVIDERS, missing_credentials
+from app.integrations.woocommerce import WooCommerceClient
+from app.services.encryption import decrypt_secret, encrypt_secret
+from app.services.netsafety import UnsafeURLError, validate_public_https_url
 from app.tenant_access import (
     ensure_business_permission,
     require_store_access,
@@ -20,15 +25,7 @@ router = APIRouter(
 )
 
 
-SUPPORTED_PROVIDERS = {
-    "shopify",
-    "stripe",
-    "google_analytics",
-    "meta_ads",
-    "google_ads",
-    "slack",
-    "whatsapp",
-}
+SUPPORTED_PROVIDERS = set(PROVIDERS)
 
 
 def get_db():
@@ -99,6 +96,23 @@ def save_connection(
             status_code=422,
             detail="Integration credentials cannot be empty",
         )
+
+    missing = missing_credentials(provider, payload.credentials)
+
+    if missing:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Missing required credentials: {', '.join(missing)}",
+        )
+
+    if provider == "woocommerce":
+        try:
+            validate_public_https_url(payload.credentials["store_url"])
+        except UnsafeURLError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid store_url: {exc}",
+            ) from exc
 
     encrypted_credentials = encrypt_secret(
         json.dumps(payload.credentials)
@@ -186,3 +200,98 @@ def list_connections(
             for row in rows
         ]
     }
+
+@router.get("/providers")
+def list_providers(
+    user: dict = Depends(get_current_user),
+):
+    """Catalog of supported providers and the credentials each requires."""
+
+    return {
+        "providers": [
+            {"provider": key, **spec}
+            for key, spec in sorted(PROVIDERS.items())
+        ]
+    }
+
+
+def _build_client(provider: str, credentials: dict):
+    if provider == "woocommerce":
+        return WooCommerceClient(
+            store_url=credentials["store_url"],
+            consumer_key=credentials["consumer_key"],
+            consumer_secret=credentials["consumer_secret"],
+        )
+
+    return KlaviyoClient(api_key=credentials["api_key"])
+
+
+@router.post("/connections/{store_id}/{provider}/test")
+async def test_connection(
+    store_id: int,
+    provider: str,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Verify stored credentials against the provider and record the result."""
+
+    _require_integration_management(store_id, user, db)
+
+    provider = provider.strip().lower()
+
+    if not PROVIDERS.get(provider, {}).get("testable"):
+        raise HTTPException(
+            status_code=422,
+            detail="Connection testing is not available for this provider",
+        )
+
+    row = (
+        db.query(IntegrationConnectionDB)
+        .filter_by(store_id=store_id, provider=provider)
+        .first()
+    )
+
+    if row is None or not row.credentials_encrypted:
+        raise HTTPException(
+            status_code=404,
+            detail="No credentials saved for this provider",
+        )
+
+    try:
+        credentials = json.loads(decrypt_secret(row.credentials_encrypted))
+        client = _build_client(provider, credentials)
+        await client.ping()
+
+        row.status = "connected"
+        row.last_error = None
+        ok, error = True, None
+
+    except UnsafeURLError as exc:
+        row.status, row.last_error = "error", f"Unsafe store URL: {exc}"
+        ok, error = False, row.last_error
+
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code
+        message = (
+            "Authentication failed: check the credentials"
+            if code in (401, 403)
+            else f"Provider returned HTTP {code}"
+        )
+        row.status, row.last_error = "error", message
+        ok, error = False, message
+
+    except httpx.HTTPError as exc:
+        message = f"Could not reach the provider ({type(exc).__name__})"
+        row.status, row.last_error = "error", message
+        ok, error = False, message
+
+    except (KeyError, ValueError) as exc:
+        # Stored credentials are malformed or the key changed. The message
+        # is not echoed because it may contain credential fragments.
+        message = "Stored credentials are invalid; save them again"
+        row.status, row.last_error = "error", message
+        ok, error = False, message
+
+    db.commit()
+
+    return {"provider": provider, "ok": ok, "status": row.status, "error": error}

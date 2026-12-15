@@ -49,6 +49,9 @@ ROLE_PERMISSIONS = {
         "view_reports",
         "manage_billing",
         "manage_agency_access",
+        "manage_alerts",
+        "manage_schedules",
+        "manage_webhooks",
     },
     "admin": {
         "view_business",
@@ -58,12 +61,17 @@ ROLE_PERMISSIONS = {
         "manage_integrations",
         "view_reports",
         "manage_agency_access",
+        "manage_alerts",
+        "manage_schedules",
+        "manage_webhooks",
     },
     "manager": {
         "view_business",
         "manage_stores",
         "manage_integrations",
         "view_reports",
+        "manage_alerts",
+        "manage_schedules",
     },
     "viewer": {
         "view_business",

@@ -87,6 +87,21 @@ class Settings:
             "APP_ENCRYPTION_KEY"
         )
 
+        # Scheduled job runner (called by an external cron)
+        self.job_runner_token = os.getenv("JOB_RUNNER_TOKEN")
+
+        # Inbound Shopify webhooks are signed with the app's client secret.
+        self.shopify_webhook_secret = (
+            os.getenv("SHOPIFY_WEBHOOK_SECRET")
+            or os.getenv("SHOPIFY_CLIENT_SECRET")
+        )
+
+        # Team invitations
+        try:
+            self.invite_ttl_days = int(os.getenv("INVITE_TTL_DAYS", "7"))
+        except ValueError as exc:
+            raise ValueError("INVITE_TTL_DAYS must be a valid integer") from exc
+
         # Application logging
         self.log_level = os.getenv(
             "LOG_LEVEL",
