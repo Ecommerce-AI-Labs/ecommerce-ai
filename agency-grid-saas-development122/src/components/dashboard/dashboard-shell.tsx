@@ -64,7 +64,7 @@ const commands: { label: string; hint: string; href: string; icon: LucideIcon }[
   { label: "View billing", hint: "Workspace", href: "/dashboard/billing", icon: CreditCard },
 ];
 
-export function DashboardShell({ children, user, initialPlanKey = "growth" }: { children: ReactNode; user: DashboardUser; initialPlanKey?: string }) {
+export function DashboardShell({ children, user, mode, initialPlanKey = "growth" }: { children: ReactNode; user: DashboardUser; mode: "demo" | "live"; initialPlanKey?: string }) {
   const pathname = usePathname();
   const router = useRouter();
   const reduced = useReducedMotion();
@@ -78,7 +78,7 @@ export function DashboardShell({ children, user, initialPlanKey = "growth" }: { 
   const [storeOpen, setStoreOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
   const [upgradeFeature, setUpgradeFeature] = useState<string | null>(null);
-  const [selectedStore, setSelectedStore] = useState("Northstar Supply");
+  const selectedStore = mode === "demo" ? "Northstar Supply" : "No store selected";
   const currentPlan = plans.find((plan) => plan.key === planKey) ?? plans[1];
   const filteredCommands = useMemo(() => commands.filter((item) => `${item.label} ${item.hint}`.toLowerCase().includes(searchQuery.toLowerCase())), [searchQuery]);
 
@@ -104,14 +104,23 @@ export function DashboardShell({ children, user, initialPlanKey = "growth" }: { 
   };
 
   const signOut = async () => {
-    const supabase = createClient();
-    if (supabase) await supabase.auth.signOut();
-    else await fetch("/api/auth/demo", { method: "DELETE" });
+    if (mode === "demo") {
+      await fetch("/api/auth/demo", { method: "DELETE" });
+    } else {
+      const supabase = createClient();
+      if (supabase) await supabase.auth.signOut();
+    }
     router.push("/");
     router.refresh();
   };
 
-  const changeStore = (name: string) => { setSelectedStore(name); setStoreOpen(false); };
+
+
+  const changeStore = (name: string) => {
+    if (mode !== "demo") return;
+    setStoreOpen(false);
+  };
+
   const isActive = (href: string) => href === "/dashboard" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 
   const sidebar = (
@@ -126,11 +135,11 @@ export function DashboardShell({ children, user, initialPlanKey = "growth" }: { 
         {!collapsed && <button onClick={() => setCollapsed(true)} aria-label="Collapse sidebar" className="grid h-7 w-7 place-items-center rounded-lg text-muted transition hover:bg-soft hover:text-ink"><PanelLeftClose size={15} /></button>}
         {collapsed && <button onClick={() => setCollapsed(false)} aria-label="Expand sidebar" className="absolute -right-3 top-[78px] grid h-7 w-7 place-items-center rounded-full border border-line bg-white text-muted shadow-sm transition hover:text-ink"><PanelLeftOpen size={13} /></button>}
       </div>
-      {!collapsed && <div className="relative mx-3 mt-4">
+      {mode === "demo" && !collapsed && <div className="relative mx-3 mt-4">
         <button onClick={() => setStoreOpen((open) => !open)} className="flex w-full items-center gap-2.5 rounded-xl border border-line bg-white p-2.5 text-left transition hover:bg-soft"><span className="grid h-8 w-8 place-items-center rounded-lg bg-ink text-[10px] font-semibold text-white">NS</span><span className="min-w-0 flex-1"><span className="block truncate text-[11px] font-semibold">{selectedStore}</span><span className="mt-0.5 block text-[9px] text-muted">Shopify store</span></span><ChevronDown size={13} className="text-muted" /></button>
         <AnimatePresence>{storeOpen && <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} className="absolute left-0 right-0 top-[calc(100%+6px)] z-20 rounded-xl border border-line bg-white p-1.5 shadow-card">{["Northstar Supply", "Northstar Outlet", "Connect a store"].map((name) => <button key={name} onClick={() => changeStore(name)} className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-[10px] transition hover:bg-soft"><span>{name}</span>{selectedStore === name && <Check size={12} />}</button>)}</motion.div>}</AnimatePresence>
       </div>}
-      {collapsed && <button onClick={() => setStoreOpen((open) => !open)} title={selectedStore} aria-label="Switch store" className="mx-auto mt-4 grid h-9 w-9 place-items-center rounded-lg bg-ink text-[10px] font-semibold text-white">NS</button>}
+      {mode === "demo" && collapsed && <button onClick={() => setStoreOpen((open) => !open)} title={selectedStore} aria-label="Switch store" className="mx-auto mt-4 grid h-9 w-9 place-items-center rounded-lg bg-ink text-[10px] font-semibold text-white">NS</button>}
       <nav className="mt-4 min-h-0 flex-1 overflow-y-auto px-2.5 pb-4" aria-label="Dashboard navigation">
         {groups.map((group) => <div key={group.title} className="mb-4">
           {!collapsed && <p className="mb-1.5 px-2.5 text-[9px] font-semibold uppercase tracking-[.15em] text-[#a0a09b]">{group.title}</p>}
@@ -160,12 +169,12 @@ export function DashboardShell({ children, user, initialPlanKey = "growth" }: { 
       <AnimatePresence>{mobileOpen && <motion.button aria-label="Close menu" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMobileOpen(false)} className="fixed inset-0 z-40 bg-ink/25 md:hidden" />}</AnimatePresence>
       <motion.div animate={{ marginLeft: collapsed ? 78 : 252 }} transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 30 }} className="min-h-screen max-md:!ml-0">
         <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between gap-3 border-b border-[#e8e8e5] bg-white/90 px-4 backdrop-blur-xl sm:px-7">
-          <div className="flex min-w-0 items-center gap-3"><button onClick={() => setMobileOpen(true)} className="grid h-9 w-9 place-items-center rounded-xl border border-line md:hidden" aria-label="Open navigation"><Menu size={16} /></button><div className="hidden items-center gap-2 text-[10px] text-muted sm:flex"><span>Workspace</span><span className="text-[#c1c1bd]">/</span><span className="font-semibold text-ink">{getCurrentPageLabel(pathname)}</span></div><button onClick={() => setStoreOpen((open) => !open)} className="flex max-w-[180px] items-center gap-2 rounded-lg border border-line px-2.5 py-2 text-[10px] font-semibold sm:hidden"><span className="grid h-5 w-5 place-items-center rounded-md bg-ink text-[8px] text-white">NS</span><span className="truncate">{selectedStore}</span><ChevronDown size={11} /></button></div>
+          <div className="flex min-w-0 items-center gap-3"><button onClick={() => setMobileOpen(true)} className="grid h-9 w-9 place-items-center rounded-xl border border-line md:hidden" aria-label="Open navigation"><Menu size={16} /></button><div className="hidden items-center gap-2 text-[10px] text-muted sm:flex"><span>Workspace</span><span className="text-[#c1c1bd]">/</span><span className="font-semibold text-ink">{getCurrentPageLabel(pathname)}</span></div>{mode === "demo" && <button onClick={() => setStoreOpen((open) => !open)} className="flex max-w-[180px] items-center gap-2 rounded-lg border border-line px-2.5 py-2 text-[10px] font-semibold sm:hidden"><span className="grid h-5 w-5 place-items-center rounded-md bg-ink text-[8px] text-white">NS</span><span className="truncate">{selectedStore}</span><ChevronDown size={11} /></button>}</div>
           <div className="flex items-center gap-2">
             <button onClick={() => setPaletteOpen(true)} className="hidden h-9 min-w-[190px] items-center gap-2 rounded-xl border border-line bg-white px-3 text-left text-[10px] text-muted transition hover:border-[#c6c6c2] sm:flex"><Search size={13} /><span className="flex-1">Search anything…</span><kbd className="rounded border border-line px-1.5 py-0.5 font-sans text-[9px]">⌘ K</kbd></button>
             <button onClick={() => setPaletteOpen(true)} className="grid h-9 w-9 place-items-center rounded-xl border border-line text-muted sm:hidden" aria-label="Search"><Search size={15} /></button>
             <div className="relative"><button onClick={() => setNotificationOpen((open) => !open)} aria-label="Notifications" className="relative grid h-9 w-9 place-items-center rounded-xl border border-line text-muted transition hover:bg-soft"><Bell size={15} /><span className="absolute right-[9px] top-[8px] h-1.5 w-1.5 rounded-full bg-ink" /></button>
-              <AnimatePresence>{notificationOpen && <motion.div initial={{ opacity: 0, y: 5, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 4 }} className="absolute right-0 top-[calc(100%+10px)] z-50 w-[min(340px,calc(100vw-24px))] rounded-2xl border border-line bg-white p-4 shadow-float"><div className="flex items-center justify-between"><p className="text-sm font-semibold">Notifications</p><button onClick={() => setNotificationOpen(false)} aria-label="Close notifications"><X size={14} /></button></div><div className="mt-4 space-y-3"><Notification title="Inventory needs a look" body="Everyday Tote has 6 days of stock remaining." /><Notification title="A strong week is taking shape" body="Revenue is pacing 12.8% ahead of last week." /><Notification title="New weekly report" body="Your business snapshot is ready to read." /></div><Link href="/dashboard/alerts" onClick={() => setNotificationOpen(false)} className="mt-4 flex items-center justify-between border-t border-line pt-3 text-[10px] font-semibold">Open notifications <ArrowRight size={12} /></Link></motion.div>}</AnimatePresence>
+              <AnimatePresence>{notificationOpen && <motion.div initial={{ opacity: 0, y: 5, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 4 }} className="absolute right-0 top-[calc(100%+10px)] z-50 w-[min(340px,calc(100vw-24px))] rounded-2xl border border-line bg-white p-4 shadow-float"><div className="flex items-center justify-between"><p className="text-sm font-semibold">Notifications</p><button onClick={() => setNotificationOpen(false)} aria-label="Close notifications"><X size={14} /></button></div>{mode === "demo" ? <div className="mt-4 space-y-3"><Notification title="Inventory needs a look" body="Everyday Tote has 6 days of stock remaining." /><Notification title="A strong week is taking shape" body="Revenue is pacing 12.8% ahead of last week." /><Notification title="New weekly report" body="Your business snapshot is ready to read." /></div> : <p className="mt-4 rounded-xl bg-soft p-4 text-[10px] leading-5 text-muted">No live notifications yet.</p>}<Link href="/dashboard/alerts" onClick={() => setNotificationOpen(false)} className="mt-4 flex items-center justify-between border-t border-line pt-3 text-[10px] font-semibold">Open notifications <ArrowRight size={12} /></Link></motion.div>}</AnimatePresence>
             </div>
             <button onClick={() => hasFeature("ai_business_assistant") ? setAssistantOpen((open) => !open) : setUpgradeFeature("AI Business Assistant")} aria-label="Toggle AI assistant" className="hidden h-9 items-center gap-2 rounded-xl bg-ink px-3 text-[10px] font-semibold text-white transition hover:bg-[#333] md:flex"><Sparkles size={13} />Ask AI</button>
             <div className="relative"><button onClick={() => setUserOpen((open) => !open)} className="flex items-center gap-2 rounded-xl p-1 transition hover:bg-soft"><span className="grid h-8 w-8 place-items-center rounded-full bg-[#e8e8e5] text-[10px] font-semibold">{getInitials(user.name)}</span><ChevronDown size={12} className="hidden text-muted sm:block" /></button>
@@ -177,7 +186,7 @@ export function DashboardShell({ children, user, initialPlanKey = "growth" }: { 
       </motion.div>
 
       <AnimatePresence>
-        {assistantOpen && <motion.aside initial={{ x: 420, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 420, opacity: 0 }} transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 29 }} className="fixed inset-y-0 right-0 z-[70] flex w-[min(410px,100vw)] flex-col border-l border-line bg-white shadow-float" aria-label="Agency Grid AI assistant"><AssistantPanel onClose={() => setAssistantOpen(false)} /></motion.aside>}
+        {assistantOpen && <motion.aside initial={{ x: 420, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 420, opacity: 0 }} transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 29 }} className="fixed inset-y-0 right-0 z-[70] flex w-[min(410px,100vw)] flex-col border-l border-line bg-white shadow-float" aria-label="Agency Grid AI assistant"><AssistantPanel mode={mode} onClose={() => setAssistantOpen(false)} /></motion.aside>}
       </AnimatePresence>
 
       <AnimatePresence>
@@ -195,11 +204,11 @@ function Notification({ title, body }: { title: string; body: string }) {
   return <div className="flex gap-3"><span className="mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-soft"><AlertTriangle size={13} /></span><div><p className="text-[10px] font-semibold">{title}</p><p className="mt-1 text-[9px] leading-4 text-muted">{body}</p></div></div>;
 }
 
-function AssistantPanel({ onClose }: { onClose: () => void }) {
+function AssistantPanel({ mode, onClose }: { mode: "demo" | "live"; onClose: () => void }) {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<{ role: "user" | "assistant"; text: string }[]>([
-    { role: "assistant", text: "Good morning, Alex. Revenue is pacing 12.8% ahead of last week, and returning customers are driving the lift. What would you like to dig into?" },
+    { role: "assistant", text: mode === "demo" ? "Welcome to the Agency Grid demo. You can explore the sample business data and see how the assistant works." : "Welcome to Agency Grid. Once your live store data is available, I can help you analyse your business." },
   ]);
   const send = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -207,12 +216,33 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
     const prompt = message.trim();
     setMessages((current) => [...current, { role: "user", text: prompt }]);
     setMessage("");
+
+    if (mode !== "demo") {
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          text: "Live AI analysis is not available yet. Connect an authorised business workspace and synchronise its store data before asking questions about revenue, inventory or customer trends.",
+        },
+      ]);
+      return;
+    }
+
     setLoading(true);
-    let answer = "Revenue is up 12.8% this week. Returning customers are driving the lift, and the Everyday Tote has just 6 days of stock cover.";
+    let answer = "This is a sample response using fictional demo business data.";
     try {
-      const response = await fetch("/api/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: prompt }) });
-      if (response.ok) { const data = await response.json() as { answer?: string }; answer = data.answer ?? answer; }
-    } catch { /* Keep the helpful sample response. */ }
+      const response = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: prompt }),
+      });
+      if (response.ok) {
+        const data = await response.json() as { answer?: string };
+        answer = data.answer ?? answer;
+      }
+    } catch {
+      // Keep the demo-specific fallback response.
+    }
     setMessages((current) => [...current, { role: "assistant", text: answer }]);
     setLoading(false);
   };

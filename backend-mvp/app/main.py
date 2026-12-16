@@ -1,4 +1,4 @@
-
+﻿
 from __future__ import annotations
 
 from fastapi import FastAPI
@@ -16,6 +16,7 @@ from app.routers.ai import router as ai_router
 from app.routers.auth import router as auth_router
 from app.routers.billing import router as billing_router
 from app.routers.businesses import router as businesses_router
+from app.routers.dashboard import router as dashboard_router
 from app.routers.forecasting import router as forecasting_router
 from app.routers.health import router as health_router
 from app.routers.integrations import router as integrations_router
@@ -58,6 +59,7 @@ def root():
 app.include_router(health_router)
 app.include_router(auth_router)
 app.include_router(businesses_router)
+app.include_router(dashboard_router)
 
 app.include_router(integrations_router)
 app.include_router(oauth_router)
@@ -69,3 +71,4 @@ app.include_router(reports_router)
 
 app.include_router(notifications_router)
 app.include_router(billing_router)
+

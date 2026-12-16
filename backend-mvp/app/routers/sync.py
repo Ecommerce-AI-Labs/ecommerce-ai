@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
@@ -30,6 +31,8 @@ from integrations.shopify.analytics import get_shopify_analytics
 from app.integrations.shopify_admin import ShopifyAdminClient
 
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(
     prefix="/sync",
     tags=["Data Synchronisation"],
@@ -38,7 +41,6 @@ router = APIRouter(
 
 def get_db():
     db = SessionLocal()
-
     try:
         yield db
     finally:
@@ -53,14 +55,10 @@ def parse_shopify_datetime(value: str | None) -> datetime:
     if not value:
         return utc_now()
 
-    parsed = datetime.fromisoformat(
-        value.replace("Z", "+00:00")
-    )
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
 
     if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(timezone.utc).replace(
-            tzinfo=None
-        )
+        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
 
     return parsed
 
@@ -101,9 +99,7 @@ async def fetch_all_pages(
             },
         )
 
-        resource = (
-            data.get("data", {}).get(resource_key)
-        )
+        resource = data.get("data", {}).get(resource_key)
 
         if not isinstance(resource, dict):
             raise RuntimeError(
@@ -361,9 +357,7 @@ async def complete_product_variants(
                 },
             )
 
-            product_data = (
-                data.get("data", {}).get("product")
-            )
+            product_data = data.get("data", {}).get("product")
 
             if not isinstance(product_data, dict):
                 raise RuntimeError(
@@ -371,9 +365,16 @@ async def complete_product_variants(
                 )
 
             connection = product_data.get("variants") or {}
+            new_nodes = connection.get("nodes") or []
+
+            if not isinstance(new_nodes, list):
+                raise RuntimeError(
+                    "Shopify returned invalid product variants"
+                )
 
             variants.extend(
-                connection.get("nodes") or []
+                node for node in new_nodes
+                if isinstance(node, dict)
             )
 
             page_info = connection.get("pageInfo") or {}
@@ -420,9 +421,7 @@ async def complete_order_line_items(
                 },
             )
 
-            order_data = (
-                data.get("data", {}).get("order")
-            )
+            order_data = data.get("data", {}).get("order")
 
             if not isinstance(order_data, dict):
                 raise RuntimeError(
@@ -430,9 +429,16 @@ async def complete_order_line_items(
                 )
 
             connection = order_data.get("lineItems") or {}
+            new_nodes = connection.get("nodes") or []
+
+            if not isinstance(new_nodes, list):
+                raise RuntimeError(
+                    "Shopify returned invalid order line items"
+                )
 
             line_items.extend(
-                connection.get("nodes") or []
+                node for node in new_nodes
+                if isinstance(node, dict)
             )
 
             page_info = connection.get("pageInfo") or {}
@@ -478,14 +484,8 @@ def save_products(
         variants = []
 
         for variant in variants_data:
-            inventory_item = (
-                variant.get("inventoryItem") or {}
-            )
-
-            unit_cost_data = (
-                inventory_item.get("unitCost") or {}
-            )
-
+            inventory_item = variant.get("inventoryItem") or {}
+            unit_cost_data = inventory_item.get("unitCost") or {}
             unit_cost = unit_cost_data.get("amount")
 
             variants.append({
@@ -610,9 +610,7 @@ def save_orders(
             item.get("createdAt")
         )
         row.total_price = get_money_amount(price_data)
-        row.currency = (
-            price_data.get("currencyCode") or "USD"
-        )
+        row.currency = price_data.get("currencyCode") or "USD"
         row.customer_id = customer.get("id")
         row.customer_name = customer_name or None
         row.customer_email = customer.get("email")
@@ -731,14 +729,15 @@ async def sync_shopify_store(
     ):
         raise HTTPException(
             status_code=409,
-            detail="Shopify credentials are not configured or a sync is already running",
+            detail=(
+                "Shopify credentials are not configured "
+                "or a sync is already running"
+            ),
         )
 
     try:
         credentials = json.loads(
-            decrypt_secret(
-                connection.credentials_encrypted
-            )
+            decrypt_secret(connection.credentials_encrypted)
         )
 
         client = ShopifyAdminClient(
@@ -760,10 +759,7 @@ async def sync_shopify_store(
             "products",
         )
 
-        await complete_product_variants(
-            client,
-            products,
-        )
+        await complete_product_variants(client, products)
 
         orders = await fetch_all_pages(
             client,
@@ -771,10 +767,7 @@ async def sync_shopify_store(
             "orders",
         )
 
-        await complete_order_line_items(
-            client,
-            orders,
-        )
+        await complete_order_line_items(client, orders)
 
         customers = await fetch_all_pages(
             client,
@@ -782,42 +775,18 @@ async def sync_shopify_store(
             "customers",
         )
 
-        product_count = save_products(
-            db,
-            store_id,
-            products,
-        )
+        product_count = save_products(db, store_id, products)
+        order_count = save_orders(db, store_id, orders)
+        customer_count = save_customers(db, store_id, customers)
 
-        order_count = save_orders(
-            db,
-            store_id,
-            orders,
-        )
-
-        customer_count = save_customers(
-            db,
-            store_id,
-            customers,
-        )
-
-        # Save one daily snapshot after the newly synced rows are visible in this session.
-        snapshot_analytics = get_shopify_analytics(db, store_id)
-        save_daily_snapshot(db, store_id, snapshot_analytics)
-
+        # Commit the actual Shopify data before attempting snapshots.
         connection.last_synced_at = utc_now()
         connection.last_error = None
         connection.status = "connected"
 
-        db.commit()
+        synced_at = connection.last_synced_at
 
-        return {
-            "status": "completed",
-            "store_id": store_id,
-            "products_synced": product_count,
-            "orders_synced": order_count,
-            "customers_synced": customer_count,
-            "synced_at": connection.last_synced_at,
-        }
+        db.commit()
 
     except Exception as exc:
         db.rollback()
@@ -839,6 +808,11 @@ async def sync_shopify_store(
 
             db.commit()
 
+        logger.exception(
+            "Shopify synchronisation failed for store %s",
+            store_id,
+        )
+
         raise HTTPException(
             status_code=502,
             detail=(
@@ -846,3 +820,36 @@ async def sync_shopify_store(
                 "Check the integration connection and permissions."
             ),
         ) from exc
+
+    # Snapshot generation is deliberately separate from the sync transaction.
+    snapshot_status = "created_or_updated"
+
+    try:
+        snapshot_analytics = get_shopify_analytics(db, store_id)
+
+        save_daily_snapshot(
+            db,
+            store_id,
+            snapshot_analytics,
+        )
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        snapshot_status = "failed"
+
+        logger.exception(
+            "Daily snapshot generation failed for store %s",
+            store_id,
+        )
+
+    return {
+        "status": "completed",
+        "store_id": store_id,
+        "products_synced": product_count,
+        "orders_synced": order_count,
+        "customers_synced": customer_count,
+        "synced_at": synced_at,
+        "snapshot_status": snapshot_status,
+    }
