@@ -1,0 +1,2 @@
+-- OAuth states are created as part of migrations/001_saas_foundation.sql.
+-- This file is intentionally retained so existing setup instructions remain ordered.

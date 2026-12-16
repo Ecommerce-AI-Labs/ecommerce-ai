@@ -39,3 +39,13 @@ Thumbs.db
 
 # TypeScript generated files
 *.tsbuildinfo
+
+# Local databases and test artifacts
+*.db
+*.sqlite
+*.sqlite3
+**/.pytest_cache/
+
+# Local backup copies and archives
+/backend-original/
+/agencygrid-backend.zip

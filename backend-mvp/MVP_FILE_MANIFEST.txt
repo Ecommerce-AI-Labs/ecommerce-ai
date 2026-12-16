@@ -1,0 +1,49 @@
+AGENCYGRID BACKEND MVP FILE MANIFEST
+
+REPLACED / UPDATED FILES
+- ai_engine.py
+- business_questions.py
+- query_engine.py
+- recommendation_engine.py
+- requirements.txt
+- app/config.py
+- app/database.py
+- app/main.py
+- app/saas_models.py
+- app/routers/ai.py
+- app/routers/forecasting.py
+- app/routers/reports.py
+- app/routers/sync.py
+- app/services/forecasting.py
+- app/services/reports.py
+- integrations/shopify/ai_adapter.py
+- integrations/shopify/analytics.py
+- integrations/shopify/client.py
+- migrations/001_saas_foundation.sql
+- migrations/002_oauth_states.sql
+- tests/test_reports_endpoint.py
+
+NEW FILES
+- .env.example
+- README_MVP_SETUP.md
+- requirements-dev.txt
+- pytest.ini
+- app/services/ai_orchestrator.py
+- app/services/ai_providers.py
+- app/services/analytics_snapshots.py
+- app/services/conversation_memory.py
+- migrations/003_row_level_security.sql
+- tests/test_ai_mvp_features.py
+
+REMOVED FILE
+- app/main_backup.py (legacy application; do not deploy or use)
+
+UNCHANGED FILES
+All other backend source files from the supplied ZIP are retained.
+
+VALIDATION
+- Local test suite: 151 passed.
+- No test failures.
+- 228 warnings remain, mainly datetime.utcnow deprecations and a short test JWT key warning.
+- The SQL migrations have not been executed against the user's live Supabase project.
+- Live Shopify, Supabase Auth/JWT, Stripe and OpenAI credentials have not been exercised in this isolated test run.
