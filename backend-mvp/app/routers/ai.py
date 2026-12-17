@@ -151,6 +151,11 @@ def ask_business(
             "recommendations": result["recommendations"],
             "suggested_questions": result["suggested_questions"],
             "insights": result["insights"],
+            "automated_insights": result.get("automated_insights", {}),
+            "product_intelligence": result.get("product_intelligence", {}),
+            "customer_intelligence": result.get("customer_intelligence", {}),
+            "hybrid_status": result.get("hybrid_status", "not_available"),
+            "ai_task_plan": result.get("ai_task_plan"),
             "conversation_id": conversation.id,
             "data_quality": ai_data["data_quality"],
         }
@@ -249,3 +254,4 @@ def forecast_business(
         "store_id": store.id,
         **forecast_store_snapshots(snapshots or legacy_snapshots, periods),
     }
+

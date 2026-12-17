@@ -1,4 +1,4 @@
-﻿
+
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
@@ -1390,13 +1390,14 @@ function AssistantWorkspace() {
   const toast = useToast();
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
+  const [conversationId, setConversationId] = useState<number | null>(null);
 
   const [messages, setMessages] = useState<
     { role: "assistant" | "user"; text: string }[]
   >([
     {
       role: "assistant",
-      text: "I've reviewed the latest Northstar Supply activity. Revenue is pacing 12.8% ahead, and the Everyday Tote is your fastest-moving product. What would you like to understand?",
+      text: "Welcome to Agency Grid. Ask me about your business performance, products, customers, or connected store data.",
     },
   ]);
 
@@ -1420,23 +1421,38 @@ function AssistantWorkspace() {
       const response = await fetch("/api/ai/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: prompt }),
+        body: JSON.stringify({
+          message: prompt,
+          ...(conversationId !== null
+            ? { conversation_id: conversationId }
+            : {}),
+        }),
       });
 
       const data = (await response.json()) as {
         answer?: string;
         error?: string;
+        conversation_id?: number;
       };
 
       if (!response.ok) {
         throw new Error(data.error ?? "Could not answer that yet.");
       }
 
+      if (
+        Number.isInteger(data.conversation_id) &&
+        Number(data.conversation_id) > 0
+      ) {
+        setConversationId(Number(data.conversation_id));
+      }
+
       setMessages((current) => [
         ...current,
         {
           role: "assistant",
-          text: data.answer ?? "I'm ready to help you explore the business.",
+          text:
+            data.answer?.trim() ||
+            "I couldn't generate an answer from the available business data.",
         },
       ]);
     } catch (error) {
@@ -1478,7 +1494,7 @@ function AssistantWorkspace() {
                     Ask Agency Grid
                   </span>
                   <span className="mt-1 block text-[9px] text-muted">
-                    Live store context Â· Northstar Supply
+                    Live business context
                   </span>
                 </span>
               </div>
@@ -1541,12 +1557,14 @@ function AssistantWorkspace() {
               <input
                 value={text}
                 onChange={(event) => setText(event.target.value)}
-                placeholder="Ask a question about your businessâ€¦"
+                placeholder="Ask a question about your business..."
                 className="h-10 min-w-0 flex-1 bg-transparent text-[11px] outline-none"
+                maxLength={8000}
+                disabled={loading}
               />
 
               <button
-                disabled={loading}
+                disabled={loading || !text.trim()}
                 aria-label="Send message"
                 className="grid h-10 w-10 place-items-center rounded-lg bg-ink text-white transition hover:bg-[#333] disabled:opacity-50"
               >
@@ -1568,7 +1586,8 @@ function AssistantWorkspace() {
                 <button
                   key={prompt}
                   onClick={() => setText(prompt)}
-                  className="flex w-full items-center justify-between gap-2 rounded-xl border border-line bg-white p-3 text-left text-[9px] leading-4 transition hover:border-ink"
+                  disabled={loading}
+                  className="flex w-full items-center justify-between gap-2 rounded-xl border border-line bg-white p-3 text-left text-[9px] leading-4 transition hover:border-ink disabled:opacity-50"
                 >
                   <span>{prompt}</span>
                   <ArrowUpRight size={11} className="shrink-0" />
@@ -1593,7 +1612,6 @@ function AssistantWorkspace() {
     </div>
   );
 }
-
 function TeamContent() {
   return (
     <div className="grid gap-4 lg:grid-cols-[1.15fr_.85fr]">
